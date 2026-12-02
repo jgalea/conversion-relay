@@ -317,6 +317,19 @@ test( 'a CF7 response entry that is both exposed and relayed fires its listed de
 	assert.strictEqual( env.conversions.length, 1, 'and the site still gets it' );
 } );
 
+test( 'replaces a form id longer than the log keeps', () => {
+	const form = makeForm( 'wpcf7-form' );
+	const field = makeInput();
+	field.name = '_wpch_eid';
+	field.value = 'a'.repeat( 33 );
+	form.appendChild( field );
+	const env = run( { destinations: {}, events: [] } );
+	assert.match( env.window.wpch.eventId( form ), HEX24 );
+
+	field.value = 'b'.repeat( 32 );
+	assert.strictEqual( env.window.wpch.eventId( form ), 'b'.repeat( 32 ), 'a 32-character id is kept' );
+} );
+
 const clickData = ( extra ) => Object.assign( { destinations: {}, events: [], clickIds: true, gate: { ads: false, analytics: true, dnt: false } }, extra || {} );
 const SEARCH = '?gclid=g-123&fbclid=fb_456&ttclid=tt789&wbraid=wb1';
 

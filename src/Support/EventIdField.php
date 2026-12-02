@@ -12,7 +12,8 @@ final class EventIdField {
 
 	public const NAME = '_wpch_eid';
 
-	private const PATTERN = '/^[A-Za-z0-9_-]{16,64}$/';
+	// The event log's event_id column holds 32 characters.
+	private const PATTERN = '/^[A-Za-z0-9_-]{16,32}$/';
 
 	/**
 	 * @param mixed $id

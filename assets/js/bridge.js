@@ -16,7 +16,7 @@
 	var dest = data.destinations || {};
 	var loaded = {};
 	var EID_FIELD = '_wpch_eid';
-	var EID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+	var EID_PATTERN = /^[A-Za-z0-9_-]{16,32}$/;
 
 	function debugWarn( message ) {
 		if ( data.debug && window.console && typeof window.console.warn === 'function' ) {

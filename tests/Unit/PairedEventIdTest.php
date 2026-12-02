@@ -48,9 +48,10 @@ final class PairedEventIdTest extends TestCase {
 	public function postedProvider(): array {
 		return array(
 			'bridge id'     => array( self::EID, self::EID ),
-			'longest'       => array( str_repeat( 'a', 64 ), str_repeat( 'a', 64 ) ),
+			'longest'       => array( str_repeat( 'a', 32 ), str_repeat( 'a', 32 ) ),
 			'too short'     => array( str_repeat( 'a', 15 ), null ),
-			'too long'      => array( str_repeat( 'a', 65 ), null ),
+			'too long'      => array( str_repeat( 'a', 33 ), null ),
+			'old limit'     => array( str_repeat( 'a', 64 ), null ),
 			'bad character' => array( 'a1b2c3d4e5f6a7b8c9d0e1f2;', null ),
 			'array'         => array( array( self::EID ), null ),
 		);
