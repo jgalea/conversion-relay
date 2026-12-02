@@ -36,6 +36,9 @@ if ( ! function_exists( 'get_option' ) ) {
 }
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $name, $value, $autoload = null ) { // phpcs:ignore
+		if ( ! empty( $GLOBALS['wpch_test_option_write_fails'][ $name ] ) ) {
+			return false;
+		}
 		$GLOBALS['wpch_test_options'][ $name ] = $value;
 		return true;
 	}
@@ -69,6 +72,7 @@ function wpch_test_reset(): void { // phpcs:ignore
 	$GLOBALS['wpch_test_subscription_parent'] = null;
 	$GLOBALS['wpch_test_logged_in']  = false;
 	$GLOBALS['wpch_test_cron_dedupe'] = false;
+	$GLOBALS['wpch_test_option_write_fails'] = array();
 	$GLOBALS['wpdb']                 = new \WPConversionHub\Tests\Support\FakeWpdb();
 	$_COOKIE                         = array();
 	$_SERVER['REMOTE_ADDR']          = '203.0.113.9';

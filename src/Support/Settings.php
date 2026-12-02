@@ -40,9 +40,9 @@ final class Settings {
 	/**
 	 * @param array<string,mixed> $settings
 	 */
-	public static function save( array $settings ): void {
+	public static function save( array $settings ): bool {
 		self::$cache = $settings;
-		update_option( self::OPTION, $settings, false );
+		return update_option( self::OPTION, $settings, false );
 	}
 
 	public static function defaults(): array {
@@ -195,27 +195,27 @@ final class Settings {
 
 	/**
 	 * Sites that ran an earlier version keep click ids out of cookies until the
-	 * owner turns the setting on; new installs start with it on.
+	 * owner turns the setting on; new installs start with it on. Reads the
+	 * stored option itself, and is marked done only once its save went through.
 	 */
 	public static function migrate_click_ids(): void {
 		if ( false !== get_option( self::CLICK_IDS_MIGRATED_OPTION ) ) {
 			return;
 		}
-		update_option( self::CLICK_IDS_MIGRATED_OPTION, 1, false );
 
 		$stored = get_option( self::OPTION, array() );
-		if ( ! is_array( $stored ) || empty( $stored ) ) {
-			return;
+		if ( is_array( $stored ) && ! empty( $stored ) ) {
+			$consent = is_array( $stored['consent'] ?? null ) ? $stored['consent'] : array();
+			if ( ! array_key_exists( 'remember_click_ids', $consent ) ) {
+				$consent['remember_click_ids'] = false;
+				$stored['consent']             = $consent;
+				if ( ! self::save( $stored ) ) {
+					return;
+				}
+			}
 		}
 
-		$all     = self::all();
-		$consent = is_array( $all['consent'] ?? null ) ? $all['consent'] : array();
-		if ( array_key_exists( 'remember_click_ids', $consent ) ) {
-			return;
-		}
-		$consent['remember_click_ids'] = false;
-		$all['consent']                = $consent;
-		self::save( $all );
+		update_option( self::CLICK_IDS_MIGRATED_OPTION, 1, false );
 	}
 
 	public static function enhanced_conversions_enabled(): bool {
