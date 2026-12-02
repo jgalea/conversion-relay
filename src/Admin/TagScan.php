@@ -59,7 +59,8 @@ final class TagScan {
 
 	/**
 	 * Scans the home page and, when given, one more page on this site, then
-	 * stores what it found.
+	 * stores what it found. When no page could be read the stored result is
+	 * kept and an empty array is returned.
 	 *
 	 * @return array<string,mixed>
 	 */
@@ -70,8 +71,16 @@ final class TagScan {
 		}
 
 		$html = '';
+		$read = false;
 		foreach ( $urls as $url ) {
-			$html .= self::fetch( $url );
+			$body = self::fetch( $url );
+			if ( null !== $body ) {
+				$html .= $body;
+				$read  = true;
+			}
+		}
+		if ( ! $read ) {
+			return array();
 		}
 
 		$result = array( 'scanned_at' => time() ) + self::parse( $html ) + array( 'plugins' => self::active_plugins() );
@@ -81,9 +90,9 @@ final class TagScan {
 
 	/**
 	 * Redirects are followed here rather than by the HTTP API, so every hop has
-	 * to pass the same-site check.
+	 * to pass the same-site check. Null when no 2xx page was read.
 	 */
-	private static function fetch( string $url ): string {
+	private static function fetch( string $url ): ?string {
 		for ( $hop = 0; $hop <= self::MAX_REDIRECTS; $hop++ ) {
 			$response = wp_safe_remote_get(
 				$url,
@@ -94,25 +103,28 @@ final class TagScan {
 				)
 			);
 			if ( is_wp_error( $response ) ) {
-				return '';
+				return null;
 			}
 
 			$code = (int) wp_remote_retrieve_response_code( $response );
-			if ( $code < 300 || $code >= 400 ) {
+			if ( $code >= 200 && $code < 300 ) {
 				return (string) wp_remote_retrieve_body( $response );
+			}
+			if ( $code < 300 || $code >= 400 ) {
+				return null;
 			}
 
 			$location = wp_remote_retrieve_header( $response, 'location' );
 			$location = is_array( $location ) ? (string) reset( $location ) : $location;
 			if ( '' === $location ) {
-				return '';
+				return null;
 			}
 			$url = \WP_Http::make_absolute_url( $location, $url );
 			if ( ! self::same_site( $url ) ) {
-				return '';
+				return null;
 			}
 		}
-		return '';
+		return null;
 	}
 
 	public static function same_site( string $url ): bool {
@@ -153,8 +165,9 @@ final class TagScan {
 			foreach ( $patterns as $pattern ) {
 				if ( preg_match_all( $pattern, $html, $matches ) ) {
 					foreach ( $matches[1] as $id ) {
-						$id    = rtrim( (string) $id, '-' );
-						$ids[] = 'meta' === $kind ? $id : strtoupper( $id );
+						$id = rtrim( (string) $id, '-' );
+						// TikTok pixel ids are case-sensitive.
+						$ids[] = in_array( $kind, array( 'meta', 'tiktok' ), true ) ? $id : strtoupper( $id );
 					}
 				}
 			}

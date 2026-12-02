@@ -219,7 +219,7 @@ function wp_safe_remote_get( $url, $args = array() ) {
 		);
 	}
 	return array(
-		'response' => array( 'code' => 200 ),
+		'response' => array( 'code' => $GLOBALS['wpch_test_http_get_codes'][ $url ] ?? 200 ),
 		'headers'  => array(),
 		'body'     => $GLOBALS['wpch_test_pages'][ $url ] ?? '',
 	);

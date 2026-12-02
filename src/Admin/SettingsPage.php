@@ -443,14 +443,18 @@ final class SettingsPage {
 			foreach ( array( 'meta', 'gtag', 'gtm', 'tiktok', 'plugins' ) as $kind ) {
 				$count += count( (array) ( $result[ $kind ] ?? array() ) );
 			}
-			$this->flash(
-				'success',
-				sprintf(
-					/* translators: %d: number of tags and tracking plugins found. */
-					_n( 'Scan finished: %d tag or tracking plugin found.', 'Scan finished: %d tags or tracking plugins found.', $count, 'conversion-relay' ),
-					$count
-				)
-			);
+			if ( empty( $result ) ) {
+				$this->flash( 'error', __( 'The scan could not read a page on your site. The previous results are kept.', 'conversion-relay' ) );
+			} else {
+				$this->flash(
+					'success',
+					sprintf(
+						/* translators: %d: number of tags and tracking plugins found. */
+						_n( 'Scan finished: %d tag or tracking plugin found.', 'Scan finished: %d tags or tracking plugins found.', $count, 'conversion-relay' ),
+						$count
+					)
+				);
+			}
 		}
 
 		wp_safe_redirect( admin_url( 'options-general.php?page=' . self::SLUG . '&tab=destinations' ) );

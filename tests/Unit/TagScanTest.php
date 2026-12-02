@@ -105,7 +105,7 @@ final class TagScanTest extends TestCase {
 		);
 		$GLOBALS['wpch_test_pages']['https://example.test/d/'] = "<script>fbq('init','4445556');</script>";
 
-		$this->assertSame( array(), TagScan::run()['meta'] );
+		$this->assertSame( array(), TagScan::run(), 'no page was read' );
 		$this->assertCount( 4, $GLOBALS['wpch_test_http_get'] );
 	}
 
@@ -143,5 +143,20 @@ final class TagScanTest extends TestCase {
 		$this->assertSame( '', TagScan::conflict( 'gtm', array( 'container_id' => 'GTM-OTHER' ), $detected ) );
 		$this->assertSame( '', TagScan::conflict( 'plausible', array(), $detected ) );
 		$this->assertSame( '', TagScan::conflict( 'meta', array( 'pixel_id' => '1234567890' ), array() ) );
+	}
+
+	public function test_a_scan_that_reads_no_page_keeps_the_last_result(): void {
+		$GLOBALS['wpch_test_pages'][ self::HOME ] = "<script>fbq('init', '1234567890');</script>";
+		$good                                    = TagScan::run();
+		$this->assertSame( array( '1234567890' ), $good['meta'] );
+
+		$GLOBALS['wpch_test_http_get_codes'] = array( self::HOME => 503 );
+		$this->assertSame( array(), TagScan::run(), 'the failed scan reports nothing' );
+		$this->assertSame( $good, get_option( TagScan::OPTION ), 'and the good result stays stored' );
+		$GLOBALS['wpch_test_http_get_codes'] = array();
+	}
+
+	public function test_tiktok_pixel_ids_keep_their_case(): void {
+		$this->assertSame( array( 'C4abcDEF12345678' ), TagScan::parse( "ttq.load('C4abcDEF12345678');" )['tiktok'] );
 	}
 }
