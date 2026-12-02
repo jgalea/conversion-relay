@@ -62,8 +62,11 @@ function delete_transient( $k ) {
 	unset( $GLOBALS['wpch_test_transients'][ $k ] );
 	return true;
 }
-function wp_json_encode( $d ) {
-	return json_encode( $d );
+function wp_json_encode( $d, $options = 0, $depth = 512 ) {
+	return json_encode( $d, $options, $depth );
+}
+function is_user_logged_in() {
+	return ! empty( $GLOBALS['wpch_test_logged_in'] );
 }
 function add_action( ...$a ) {
 	return true;

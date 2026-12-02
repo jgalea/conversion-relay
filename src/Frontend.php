@@ -145,7 +145,8 @@ final class Frontend {
 		$signals = ! empty( $consent['require_consent'] ) && ( isset( $configs['ga4'] ) || isset( $configs['google_ads'] ) ) ? $levels : null;
 		$gate    = ! empty( $consent['require_consent'] ) ? $levels + array( 'dnt' => ! empty( $consent['respect_dnt'] ) ) : null;
 
-		$debug = current_user_can( 'manage_options' );
+		// Logged-in pages are generally kept out of full-page caches.
+		$debug = is_user_logged_in() && current_user_can( 'manage_options' );
 		$data  = array(
 			'consent'      => $signals,
 			'gate'         => $gate,
@@ -163,12 +164,17 @@ final class Frontend {
 		if ( isset( $configs['ga4'] ) ) {
 			$data['ga4LeadEvent'] = Ga4::lead_event();
 		}
-		if ( $debug ) {
-			$data['detected'] = get_option( 'wpch_detected_tags', array() );
+
+		$json = wp_json_encode( $data, JSON_INVALID_UTF8_SUBSTITUTE );
+		if ( false === $json ) {
+			foreach ( $events as $entry ) {
+				ClientQueue::add( (array) ( $entry['event'] ?? array() ), (array) ( $entry['destinations'] ?? array() ), ! empty( $entry['expose'] ) );
+			}
+			return;
 		}
 
 		wp_print_inline_script_tag(
-			'window.wpchData = ' . wp_json_encode( $data ) . ';',
+			'window.wpchData = ' . $json . ';',
 			array( 'id' => 'wpch-data' )
 		);
 	}

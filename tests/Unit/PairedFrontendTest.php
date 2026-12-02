@@ -130,6 +130,7 @@ final class PairedFrontendTest extends TestCase {
 		);
 		update_option( 'wpch_detected_tags', $detected );
 		$GLOBALS['wpch_test_caps']['manage_options'] = true;
+		$GLOBALS['wpch_test_logged_in']              = true;
 
 		$data = $this->printed( $registry );
 
@@ -137,7 +138,7 @@ final class PairedFrontendTest extends TestCase {
 		$this->assertSame( array( '.a-form', '.b-form' ), $data['eidSelectors'] );
 		$this->assertTrue( $data['debug'] );
 		$this->assertFalse( $data['clickIds'] );
-		$this->assertSame( $detected, $data['detected'] );
+		$this->assertArrayNotHasKey( 'detected', $data );
 		$this->assertSame( 'relay', $data['rules']['pair']['browser'] );
 		$this->assertSame( 'auto', $data['rules']['pix']['browser'] );
 	}
@@ -156,17 +157,15 @@ final class PairedFrontendTest extends TestCase {
 		$this->assertSame( 'auto', $data['rules']['pix']['browser'] );
 	}
 
-	public function test_detected_tags_reach_admins_only(): void {
+	public function test_detected_tags_stay_out_of_the_page(): void {
 		$registry = new Registry();
 		$registry->add_destination( $this->fake( 'pix', array( DestinationInterface::TRANSPORT_CLIENT ), false ) );
 		$this->configure( array( 'pix' => array( 'enabled' => true ) ) );
 		update_option( 'wpch_detected_tags', array( 'meta' => array( '123' ) ) );
+		$GLOBALS['wpch_test_caps']['manage_options'] = true;
+		$GLOBALS['wpch_test_logged_in']              = true;
 
 		$this->assertArrayNotHasKey( 'detected', $this->printed( $registry ) );
-
-		$GLOBALS['wpch_test_inline_scripts']         = array();
-		$GLOBALS['wpch_test_caps']['manage_options'] = true;
-		$this->assertSame( array( 'meta' => array( '123' ) ), $this->printed( $registry )['detected'] );
 	}
 
 	/**
