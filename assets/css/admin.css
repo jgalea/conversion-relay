@@ -39,14 +39,21 @@
 
 .wpch-field {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.25em;
 	margin-block: 0.75em;
 	max-inline-size: 32rem;
+	overflow-wrap: break-word;
 }
 
 .wpch-field input[type="text"],
 .wpch-field input[type="password"] {
 	inline-size: 100%;
+}
+
+.wpch-field select {
+	inline-size: 100%;
+	max-inline-size: 100%;
 }
 
 .wpch-field .description {
