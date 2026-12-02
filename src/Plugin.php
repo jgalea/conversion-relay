@@ -37,6 +37,7 @@ final class Plugin {
 	public function boot(): void {
 		Schema::maybe_upgrade();
 		Settings::migrate_google_ads_events();
+		Settings::migrate_click_ids();
 		self::migrate_ga4_lead_event();
 
 		$this->register_builtins();

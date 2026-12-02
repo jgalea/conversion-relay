@@ -29,8 +29,6 @@ final class Frontend {
 	}
 
 	public function hooks(): void {
-		Settings::migrate_click_ids();
-
 		add_action( 'template_redirect', array( $this, 'keep_out_of_page_cache' ), 0 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue' ), 20 );
 		add_action( 'wp_head', array( $this, 'print_consent_default' ), 1 );
