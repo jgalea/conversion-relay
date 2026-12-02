@@ -94,7 +94,9 @@ function wp_remote_retrieve_body( $r ) {
 	return $r['body'];
 }
 function wp_schedule_single_event( $time, $hook, $args = array() ) {
-	if ( ! empty( $GLOBALS['wpch_test_schedule_fails'] ) ) {
+	// Real cron drops an event once it runs; tests that re-deliver by hand would
+	// otherwise all look like duplicates, so the duplicate rule is opt-in.
+	if ( ! empty( $GLOBALS['wpch_test_schedule_fails'] ) || ( ! empty( $GLOBALS['wpch_test_cron_dedupe'] ) && false !== wp_next_scheduled( $hook, $args ) ) ) {
 		return false;
 	}
 	$GLOBALS['wpch_test_scheduled'][] = array(
@@ -102,6 +104,14 @@ function wp_schedule_single_event( $time, $hook, $args = array() ) {
 		'args' => $args,
 	);
 	return true;
+}
+function wp_next_scheduled( $hook, $args = array() ) {
+	foreach ( $GLOBALS['wpch_test_scheduled'] ?? array() as $s ) {
+		if ( $s['hook'] === $hook && $s['args'] === $args ) {
+			return time();
+		}
+	}
+	return false;
 }
 function spawn_cron() {
 	return true;

@@ -25,25 +25,39 @@ final class Queue {
 			'destination' => $destination,
 		);
 
-		// Action Scheduler returns 0 when it can't store the action, for example
-		// when called before it has initialised, and throws on a database error.
+		if ( self::action_scheduler( $args, $delay ) ) {
+			return true;
+		}
+
+		if ( true === wp_schedule_single_event( time() + max( 1, $delay ), self::HOOK, array( $args ) ) ) {
+			spawn_cron();
+			return true;
+		}
+
+		// WordPress refuses an event that duplicates one it already holds within
+		// ten minutes; that delivery is scheduled.
+		return false !== wp_next_scheduled( self::HOOK, array( $args ) );
+	}
+
+	/**
+	 * Action Scheduler returns 0 when it can't store the action, for example
+	 * when called before it has initialised, and throws on a database error.
+	 * Either way the caller falls back to WP-Cron.
+	 *
+	 * @param array<string,mixed> $args
+	 */
+	private static function action_scheduler( array $args, int $delay ): bool {
 		try {
 			if ( function_exists( 'as_enqueue_async_action' ) && 0 === $delay ) {
 				return 0 !== (int) as_enqueue_async_action( self::HOOK, array( $args ), 'wpch' );
 			}
-
 			if ( function_exists( 'as_schedule_single_action' ) ) {
 				return 0 !== (int) as_schedule_single_action( time() + $delay, self::HOOK, array( $args ), 'wpch' );
 			}
 		} catch ( \Throwable $e ) {
 			return false;
 		}
-
-		if ( true !== wp_schedule_single_event( time() + max( 1, $delay ), self::HOOK, array( $args ) ) ) {
-			return false;
-		}
-		spawn_cron();
-		return true;
+		return false;
 	}
 
 	/**
