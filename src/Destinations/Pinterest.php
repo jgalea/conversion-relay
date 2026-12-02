@@ -102,6 +102,28 @@ final class Pinterest extends AbstractDestination {
 		);
 	}
 
+	/**
+	 * Pinterest answers 200 for the batch and marks each event "processed" or
+	 * "failed". A failed event was refused for its content, so it fails again.
+	 */
+	protected function read_accepted( string $body, int $code ): DeliveryResult {
+		$data   = json_decode( $body, true );
+		$events = is_array( $data ) && is_array( $data['events'] ?? null ) ? $data['events'] : array();
+		foreach ( $events as $result ) {
+			if ( is_array( $result ) && 'failed' === ( $result['status'] ?? '' ) ) {
+				return DeliveryResult::rejected(
+					sprintf(
+						/* translators: %s: Pinterest error message. */
+						__( 'Pinterest refused the event: %s', 'conversion-relay' ),
+						is_scalar( $result['error_message'] ?? null ) ? (string) $result['error_message'] : ''
+					),
+					$code
+				);
+			}
+		}
+		return DeliveryResult::success( $body, $code );
+	}
+
 	private function map( string $type ): string {
 		$map = array(
 			EventType::PURCHASE        => 'checkout',

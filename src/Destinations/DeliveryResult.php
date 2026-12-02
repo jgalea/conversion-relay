@@ -9,11 +9,13 @@ final class DeliveryResult {
 	private bool $ok;
 	private string $message;
 	private int $code;
+	private bool $retryable;
 
-	private function __construct( bool $ok, string $message, int $code ) {
-		$this->ok      = $ok;
-		$this->message = $message;
-		$this->code    = $code;
+	private function __construct( bool $ok, string $message, int $code, bool $retryable = true ) {
+		$this->ok        = $ok;
+		$this->message   = $message;
+		$this->code      = $code;
+		$this->retryable = $retryable;
 	}
 
 	public static function success( string $message = '', int $code = 200 ): self {
@@ -22,6 +24,14 @@ final class DeliveryResult {
 
 	public static function failure( string $message, int $code = 0 ): self {
 		return new self( false, $message, $code );
+	}
+
+	/**
+	 * A failure the platform will repeat on every attempt, such as an event it
+	 * refused as invalid, so retrying it only spends quota.
+	 */
+	public static function rejected( string $message, int $code = 0 ): self {
+		return new self( false, $message, $code, false );
 	}
 
 	public function ok(): bool {
@@ -34,5 +44,9 @@ final class DeliveryResult {
 
 	public function code(): int {
 		return $this->code;
+	}
+
+	public function retryable(): bool {
+		return $this->retryable;
 	}
 }

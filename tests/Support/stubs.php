@@ -71,7 +71,7 @@ function wp_safe_remote_post( $url, $args = array() ) {
 	);
 	return array(
 		'response' => array( 'code' => $GLOBALS['wpch_test_http_code'] ?? 200 ),
-		'body'     => '{}',
+		'body'     => $GLOBALS['wpch_test_http_body'] ?? '{}',
 	);
 }
 function wp_remote_retrieve_response_code( $r ) {

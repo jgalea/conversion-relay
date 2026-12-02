@@ -108,6 +108,14 @@ final class EventLog {
 	}
 
 	/**
+	 * The platform refused the event outright, so it goes straight to the
+	 * dead-letter state instead of using up the remaining retries.
+	 */
+	public static function mark_rejected( string $event_id, string $destination, string $response ): void {
+		self::update_status( $event_id, $destination, self::STATUS_DEAD, $response );
+	}
+
+	/**
 	 * Not sent because the destination changed after capture. Nothing retries it.
 	 */
 	public static function mark_skipped( string $event_id, string $destination, string $response ): void {

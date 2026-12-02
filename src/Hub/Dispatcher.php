@@ -196,6 +196,11 @@ final class Dispatcher {
 			return;
 		}
 
+		if ( ! $result->retryable() ) {
+			EventLog::mark_rejected( $event->event_id, $destination, $result->message() );
+			return;
+		}
+
 		$attempts = EventLog::attempts( $event->event_id, $destination ) + 1;
 		EventLog::mark_failed( $event->event_id, $destination, $result->message(), $attempts );
 
