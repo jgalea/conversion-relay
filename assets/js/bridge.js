@@ -631,7 +631,7 @@
 	// Same rules as the server: the destination's event list, then consent.
 	function permitted( id, type ) {
 		var rule = ( data.rules || {} )[ id ];
-		if ( rule && rule.browser === 'off' ) {
+		if ( rule && ( rule.browser === 'off' || rule.browser === 'site' ) ) {
 			return false;
 		}
 		if ( rule && rule.events && rule.events.indexOf( type ) === -1 ) {
@@ -660,9 +660,17 @@
 			currency: params.currency || null,
 			items: params.items || []
 		};
-		fire( ev, ( params.destinations || Object.keys( dest ) ).filter( function ( id ) {
+		var ids = params.destinations || Object.keys( dest );
+		fire( ev, ids.filter( function ( id ) {
 			return permitted( id, type );
 		} ) );
+		// A destination whose browser copy is the site's own tag gets the event from wpch:conversion.
+		if ( ids.some( function ( id ) {
+			var rule = ( data.rules || {} )[ id ];
+			return rule && rule.browser === 'site' && ( ! rule.events || rule.events.indexOf( type ) !== -1 );
+		} ) ) {
+			expose( ev );
+		}
 
 		if ( data.restUrl && params.server !== false ) {
 			postEvent( JSON.stringify( { type: type, event_id: ev.event_id, value: ev.value, meta: params.meta || {}, url: location.href } ), true );

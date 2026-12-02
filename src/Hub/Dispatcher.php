@@ -83,8 +83,13 @@ final class Dispatcher {
 				continue;
 			}
 
-			if ( $client_capable && 'server_only' !== $channel && self::pixel_runs( $destination, self::browser_mode( $destination ) ) ) {
-				$client_dests[] = $destination->id();
+			if ( $client_capable && 'server_only' !== $channel ) {
+				$mode = self::browser_mode( $destination );
+				if ( 'site' === $mode ) {
+					$expose = true;
+				} elseif ( self::pixel_runs( $destination, $mode ) ) {
+					$client_dests[] = $destination->id();
+				}
 			}
 		}
 

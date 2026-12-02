@@ -441,6 +441,21 @@ test( 'does not load a gtag or GTM container the site already set up', () => {
 	assert.ok( dataLayer.some( ( e ) => e.event === 'wpch_purchase' ), 'the conversion still reaches the dataLayer' );
 } );
 
+test( 'a destination in site mode never gets Relay\'s pixel, even for browser-only events', () => {
+	const fbq = fbqRecorder();
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null, browser: 'site' } },
+			events: [ { event: { event_id: 's-1', type: 'purchase' }, destinations: [ 'meta' ] } ]
+		},
+		{ window: { fbq } }
+	);
+	env.window.wpch.track( 'form_submission', { server: false } );
+	assert.strictEqual( fbq.calls.length, 0, 'no init and no track' );
+	assert.deepStrictEqual( JSON.parse( JSON.stringify( env.window.wpch.events.map( ( e ) => e.type ) ) ), [ 'purchase', 'form_submission' ], 'the site still gets both' );
+} );
+
 let failed = 0;
 for ( const [ name, fn ] of tests ) {
 	try {
