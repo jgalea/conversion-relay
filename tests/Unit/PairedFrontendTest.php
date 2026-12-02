@@ -151,9 +151,22 @@ final class PairedFrontendTest extends TestCase {
 
 		$this->assertFalse( $data['debug'] );
 		$this->assertTrue( $data['clickIds'] );
-		$this->assertSame( array(), $data['detected'] );
+		$this->assertArrayNotHasKey( 'detected', $data );
 		$this->assertSame( array(), $data['eidSelectors'] );
 		$this->assertSame( 'auto', $data['rules']['pix']['browser'] );
+	}
+
+	public function test_detected_tags_reach_admins_only(): void {
+		$registry = new Registry();
+		$registry->add_destination( $this->fake( 'pix', array( DestinationInterface::TRANSPORT_CLIENT ), false ) );
+		$this->configure( array( 'pix' => array( 'enabled' => true ) ) );
+		update_option( 'wpch_detected_tags', array( 'meta' => array( '123' ) ) );
+
+		$this->assertArrayNotHasKey( 'detected', $this->printed( $registry ) );
+
+		$GLOBALS['wpch_test_inline_scripts']         = array();
+		$GLOBALS['wpch_test_caps']['manage_options'] = true;
+		$this->assertSame( array( 'meta' => array( '123' ) ), $this->printed( $registry )['detected'] );
 	}
 
 	public function test_server_only_setup_still_prints_data_for_click_ids(): void {

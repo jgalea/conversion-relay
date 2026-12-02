@@ -143,7 +143,8 @@ final class Frontend {
 		$signals = ! empty( $consent['require_consent'] ) && ( isset( $configs['ga4'] ) || isset( $configs['google_ads'] ) ) ? $levels : null;
 		$gate    = ! empty( $consent['require_consent'] ) ? $levels + array( 'dnt' => ! empty( $consent['respect_dnt'] ) ) : null;
 
-		$data = array(
+		$debug = current_user_can( 'manage_options' );
+		$data  = array(
 			'consent'      => $signals,
 			'gate'         => $gate,
 			'rules'        => $rules,
@@ -154,10 +155,12 @@ final class Frontend {
 			'forms'        => $forms,
 			'media'        => $media,
 			'eidSelectors' => $eid_selectors,
-			'debug'        => current_user_can( 'manage_options' ),
+			'debug'        => $debug,
 			'clickIds'     => $click_ids,
-			'detected'     => get_option( 'wpch_detected_tags', array() ),
 		);
+		if ( $debug ) {
+			$data['detected'] = get_option( 'wpch_detected_tags', array() );
+		}
 
 		wp_print_inline_script_tag(
 			'window.wpchData = ' . wp_json_encode( $data ) . ';',
