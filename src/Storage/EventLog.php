@@ -98,17 +98,22 @@ final class EventLog {
 		);
 	}
 
+	/**
+	 * Rows of an event still waiting on a delivery attempt. Sent, skipped and
+	 * dead rows are settled: nothing retries them on its own.
+	 */
 	public static function unsent_count( string $event_id ): int {
 		global $wpdb;
 		$table = Schema::table();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE event_id = %s AND status NOT IN (%s, %s)',
+				'SELECT COUNT(*) FROM %i WHERE event_id = %s AND status NOT IN (%s, %s, %s)',
 				$table,
 				$event_id,
 				self::STATUS_SENT,
-				self::STATUS_SKIPPED
+				self::STATUS_SKIPPED,
+				self::STATUS_DEAD
 			)
 		);
 	}
