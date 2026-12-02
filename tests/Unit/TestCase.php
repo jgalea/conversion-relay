@@ -68,6 +68,15 @@ abstract class TestCase extends BaseTestCase {
 		);
 	}
 
+	protected function logStatus( string $event_id, string $destination ): string {
+		foreach ( \WPConversionHub\Storage\EventLog::recent( 500 ) as $row ) {
+			if ( $row['event_id'] === $event_id && $row['destination'] === $destination ) {
+				return (string) $row['status'];
+			}
+		}
+		return '';
+	}
+
 	/**
 	 * The args of every delivery the dispatcher queued, as the worker will receive them.
 	 *

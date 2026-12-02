@@ -96,8 +96,12 @@ final class WooCommerce extends AbstractSource {
 		$price   = is_object( $product ) && method_exists( $product, 'get_price' ) ? (float) $product->get_price() : null;
 		$name    = is_object( $product ) && method_exists( $product, 'get_name' ) ? (string) $product->get_name() : '';
 
-		$ip  = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
-		$key = wp_hash( $cart_item_key . '|' . $quantity . '|' . $ip );
+		// The line's quantity after this add tells two adds in one request apart,
+		// and the request's start time tells apart a remove and re-add later on.
+		// A hook fired twice for the same add matches on both and is dropped.
+		$ip      = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$request = isset( $_SERVER['REQUEST_TIME_FLOAT'] ) ? sprintf( '%.6F', (float) $_SERVER['REQUEST_TIME_FLOAT'] ) : '';
+		$key     = wp_hash( $cart_item_key . '|' . $this->line_quantity( $cart_item_key, $quantity ) . '|' . $request . '|' . $ip );
 
 		$this->emit_public(
 			array(
@@ -117,6 +121,12 @@ final class WooCommerce extends AbstractSource {
 			),
 			$key
 		);
+	}
+
+	private function line_quantity( string $cart_item_key, int $fallback ): int {
+		$cart = function_exists( 'WC' ) && WC() ? WC()->cart : null;
+		$line = is_object( $cart ) && method_exists( $cart, 'get_cart_item' ) ? $cart->get_cart_item( $cart_item_key ) : array();
+		return is_array( $line ) && isset( $line['quantity'] ) ? (int) $line['quantity'] : $fallback;
 	}
 
 	public function maybe_begin_checkout(): void {

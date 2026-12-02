@@ -110,6 +110,28 @@ final class Ga4 extends AbstractDestination {
 		return $this->post_json( $url, $body );
 	}
 
+	/**
+	 * The live endpoint answers 2xx whatever it receives. The debug endpoint
+	 * lists what it would drop in validationMessages.
+	 */
+	protected function read_accepted( string $body, int $code ): DeliveryResult {
+		$data     = json_decode( $body, true );
+		$messages = is_array( $data ) && is_array( $data['validationMessages'] ?? null ) ? $data['validationMessages'] : array();
+		if ( empty( $messages ) ) {
+			return DeliveryResult::success( $body, $code );
+		}
+
+		$first = is_array( $messages[0] ?? null ) ? $messages[0] : array();
+		return DeliveryResult::rejected(
+			sprintf(
+				/* translators: %s: GA4 validation message. */
+				__( 'GA4 validation: %s', 'conversion-relay' ),
+				is_scalar( $first['description'] ?? null ) ? (string) $first['description'] : ''
+			),
+			$code
+		);
+	}
+
 	private function map_event_name( string $type ): string {
 		$map = array(
 			EventType::PURCHASE       => 'purchase',
@@ -142,6 +164,11 @@ final class Ga4 extends AbstractDestination {
 		}
 		if ( EventType::PURCHASE === $event->type && '' !== $event->entity_id ) {
 			$params['transaction_id'] = $event->entity_id;
+		}
+		// GA4 matches a refund to its sale by transaction_id, so it carries the
+		// order's id, not the refund's.
+		if ( EventType::REFUND === $event->type && ! empty( $event->meta['order_id'] ) && is_scalar( $event->meta['order_id'] ) ) {
+			$params['transaction_id'] = (string) $event->meta['order_id'];
 		}
 		if ( ! empty( $event->identity['session_id'] ) ) {
 			$params['session_id']     = (string) $event->identity['session_id'];

@@ -449,9 +449,10 @@ final class SettingsPage {
 			EventLog::STATUS_SENT    => __( 'Sent', 'conversion-relay' ),
 			EventLog::STATUS_FAILED  => __( 'Failed', 'conversion-relay' ),
 			EventLog::STATUS_DEAD    => __( 'Gave up', 'conversion-relay' ),
+			EventLog::STATUS_SKIPPED => __( 'Skipped', 'conversion-relay' ),
 		);
 
-		echo '<p class="wpch-legend description">' . esc_html__( 'Pending: queued for delivery. Sent: accepted by the platform. Failed: will retry with a growing delay. Gave up: all retries used, re-queue it once the cause is fixed.', 'conversion-relay' ) . '</p>';
+		echo '<p class="wpch-legend description">' . esc_html__( 'Pending: queued for delivery. Sent: accepted by the platform. Failed: will retry with a growing delay. Gave up: all retries used or refused by the platform, re-queue it once the cause is fixed. Skipped: the destination was turned off, incomplete or no longer takes that event when it came up for delivery.', 'conversion-relay' ) . '</p>';
 
 		printf( '<form method="get" class="wpch-status-bar"><input type="hidden" name="page" value="%s" /><input type="hidden" name="tab" value="status" />', esc_attr( self::SLUG ) );
 		echo '<label class="screen-reader-text" for="wpch-f-status">' . esc_html__( 'Filter by status', 'conversion-relay' ) . '</label><select id="wpch-f-status" name="status"><option value="">' . esc_html__( 'All statuses', 'conversion-relay' ) . '</option>';

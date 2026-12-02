@@ -112,6 +112,31 @@ final class TikTok extends AbstractDestination {
 		);
 	}
 
+	/**
+	 * TikTok answers HTTP 200 and reports errors in "code", where 0 means accepted.
+	 * 4xxxx codes are request errors that repeat on every attempt, apart from
+	 * 40100, its rate limit.
+	 */
+	protected function read_accepted( string $body, int $code ): DeliveryResult {
+		$data     = json_decode( $body, true );
+		$api_code = is_array( $data ) && isset( $data['code'] ) ? (int) $data['code'] : 0;
+		if ( 0 === $api_code ) {
+			return DeliveryResult::success( $body, $code );
+		}
+
+		$message = sprintf(
+			/* translators: 1: TikTok error code, 2: TikTok error message. */
+			__( 'TikTok error %1$d: %2$s', 'conversion-relay' ),
+			$api_code,
+			is_scalar( $data['message'] ?? null ) ? (string) $data['message'] : ''
+		);
+
+		if ( $api_code >= 40000 && $api_code < 50000 && 40100 !== $api_code ) {
+			return DeliveryResult::rejected( $message, $code );
+		}
+		return DeliveryResult::failure( $message, $code );
+	}
+
 	private function map( string $type ): string {
 		$map = array(
 			EventType::PURCHASE        => 'CompletePayment',

@@ -99,7 +99,9 @@ final class Dispatcher {
 
 		if ( $recorded ) {
 			IdentityStore::put( $event->event_id, $event->identity );
-			Queue::enqueue( self::queue_payload( $event ), $destination->id() );
+			if ( ! Queue::enqueue( self::queue_payload( $event ), $destination->id() ) ) {
+				EventLog::mark_unscheduled( $event->event_id, $destination->id(), Queue::unscheduled_message() );
+			}
 		}
 	}
 
@@ -168,6 +170,18 @@ final class Dispatcher {
 			return;
 		}
 
+		// Settings can change between capture and delivery. Consent is not
+		// re-evaluated here: it was decided from the visitor's own request at
+		// capture, and the worker runs without one.
+		$skip = self::skip_reason( $dest, $event->type );
+		if ( '' !== $skip ) {
+			EventLog::mark_skipped( $event->event_id, $destination, $skip );
+			if ( 0 === EventLog::unsent_count( $event->event_id ) ) {
+				IdentityStore::forget( $event->event_id );
+			}
+			return;
+		}
+
 		try {
 			$result = $dest->send_server( $event );
 		} catch ( \Throwable $e ) {
@@ -182,12 +196,33 @@ final class Dispatcher {
 			return;
 		}
 
+		if ( ! $result->retryable() ) {
+			EventLog::mark_rejected( $event->event_id, $destination, $result->message() );
+			return;
+		}
+
 		$attempts = EventLog::attempts( $event->event_id, $destination ) + 1;
 		EventLog::mark_failed( $event->event_id, $destination, $result->message(), $attempts );
 
 		if ( $attempts < EventLog::MAX_ATTEMPTS ) {
 			Queue::enqueue( self::queue_payload( $event ), $destination, Queue::backoff_delay( $attempts ) );
 		}
+	}
+
+	/**
+	 * Why a queued delivery should no longer go out, or '' when it should.
+	 */
+	private static function skip_reason( DestinationInterface $destination, string $type ): string {
+		if ( ! Settings::dest_enabled( $destination->id() ) ) {
+			return __( 'Not sent: the destination was turned off before delivery.', 'conversion-relay' );
+		}
+		if ( ! $destination->is_configured() || ! in_array( DestinationInterface::TRANSPORT_SERVER, $destination->transports(), true ) ) {
+			return __( 'Not sent: the destination settings were incomplete at delivery time.', 'conversion-relay' );
+		}
+		if ( ! Settings::dest_accepts( $destination->id(), $type ) ) {
+			return __( 'Not sent: the destination no longer takes this event type.', 'conversion-relay' );
+		}
+		return '';
 	}
 
 	/**
