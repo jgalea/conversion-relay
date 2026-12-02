@@ -68,6 +68,7 @@ function wpch_test_reset(): void { // phpcs:ignore
 	$GLOBALS['wpdb']                 = new \WPConversionHub\Tests\Support\FakeWpdb();
 	$_COOKIE                         = array();
 	$_SERVER['REMOTE_ADDR']          = '203.0.113.9';
+	$_SERVER['REQUEST_TIME_FLOAT']   = 1700000000.0;
 	unset( $_SERVER['HTTP_USER_AGENT'], $_SERVER['HTTP_DNT'] );
 	\WPConversionHub\Support\Settings::save( \WPConversionHub\Support\Settings::defaults() );
 }
