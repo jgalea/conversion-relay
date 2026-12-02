@@ -276,6 +276,47 @@ test( 'TikTok loads the pixel and passes event_id', () => {
 	assert.deepStrictEqual( JSON.parse( JSON.stringify( track ) ), [ 'track', 'CompletePayment', { value: 3, currency: 'USD' }, { event_id: 'tt-1' } ] );
 } );
 
+test( 'an entry that is both exposed and relayed fires its listed destinations', () => {
+	const calls = [];
+	const gtag = function () {
+		calls.push( Array.prototype.slice.call( arguments ) );
+	};
+	const env = run(
+		{
+			destinations: { google_ads: { conversion_id: 'AW-1', conversion_label: 'lbl' } },
+			rules: { google_ads: { category: 'advertising', events: null }, meta: { category: 'advertising', events: null } },
+			events: [ { event: { event_id: 'both-1', type: 'purchase', value: 9, currency: 'EUR', entity_id: '5' }, destinations: [ 'google_ads' ], expose: true } ]
+		},
+		{ window: { gtag, dataLayer: [] } }
+	);
+	const conversions = calls.filter( ( c ) => c[ 0 ] === 'event' && c[ 1 ] === 'conversion' );
+	assert.strictEqual( conversions.length, 1, 'Google Ads fires for the drained entry' );
+	assert.strictEqual( conversions[ 0 ][ 2 ].send_to, 'AW-1/lbl' );
+	assert.strictEqual( env.window.wpch.events.length, 1, 'and the site still gets it' );
+} );
+
+test( 'a CF7 response entry that is both exposed and relayed fires its listed destinations', () => {
+	const form = makeForm( 'wpcf7-form' );
+	const fbq = fbqRecorder();
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null } },
+			events: [],
+			eidSelectors: [ '.wpcf7-form' ]
+		},
+		{ nodes: { '.wpcf7-form': [ form ] }, window: { fbq } }
+	);
+	const id = env.window.wpch.eventId( form );
+	env.document.dispatchEvent( {
+		type: 'wpcf7mailsent',
+		target: form,
+		detail: { apiResponse: { wpch: { events: [ { event: { event_id: id, type: 'form_submission' }, destinations: [ 'meta' ], expose: true } ] } } }
+	} );
+	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'track' ).length, 1, 'Meta pixel fired' );
+	assert.strictEqual( env.conversions.length, 1, 'and the site still gets it' );
+} );
+
 const clickData = ( extra ) => Object.assign( { destinations: {}, events: [], clickIds: true, gate: { ads: false, analytics: true, dnt: false } }, extra || {} );
 const SEARCH = '?gclid=g-123&fbclid=fb_456&ttclid=tt789&wbraid=wb1';
 

@@ -523,11 +523,10 @@
 		if ( ! entry || ! entry.event ) {
 			return;
 		}
-		if ( ! entry.expose ) {
-			fire( entry.event, ( entry.destinations || Object.keys( dest ) ).filter( function ( id ) {
-				return permitted( id, entry.event.type );
-			} ) );
-		}
+		var ids = entry.destinations || ( entry.expose ? [] : Object.keys( dest ) );
+		fire( entry.event, ids.filter( function ( id ) {
+			return permitted( id, entry.event.type );
+		} ) );
 		expose( entry.event );
 	}
 
