@@ -108,6 +108,12 @@ function is_checkout() {
 function WC() {
 	return $GLOBALS['wpch_test_wc'] ?? null;
 }
+function get_post_meta( $id, $key = '', $single = false ) {
+	return '';
+}
+function get_post_field( $field, $id ) {
+	return '';
+}
 function delete_option( $name ) {
 	unset( $GLOBALS['wpch_test_options'][ $name ] );
 	return true;

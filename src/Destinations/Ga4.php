@@ -143,6 +143,11 @@ final class Ga4 extends AbstractDestination {
 		if ( EventType::PURCHASE === $event->type && '' !== $event->entity_id ) {
 			$params['transaction_id'] = $event->entity_id;
 		}
+		// GA4 matches a refund to its sale by transaction_id, so it carries the
+		// order's id, not the refund's.
+		if ( EventType::REFUND === $event->type && ! empty( $event->meta['order_id'] ) && is_scalar( $event->meta['order_id'] ) ) {
+			$params['transaction_id'] = (string) $event->meta['order_id'];
+		}
 		if ( ! empty( $event->identity['session_id'] ) ) {
 			$params['session_id']     = (string) $event->identity['session_id'];
 			$params['session_number'] = (int) ( $event->identity['session_number'] ?? 1 );
