@@ -339,7 +339,9 @@
 	// Drain the server-queued (redirect-safe) events.
 	( data.events || [] ).forEach( function ( entry ) {
 		if ( entry && entry.event ) {
-			fire( entry.event, entry.destinations );
+			fire( entry.event, ( entry.destinations || Object.keys( dest ) ).filter( function ( id ) {
+				return permitted( id, entry.event.type );
+			} ) );
 		}
 	} );
 
