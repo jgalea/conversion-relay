@@ -9,6 +9,7 @@ use WPConversionHub\Destinations\Pinterest;
 use WPConversionHub\Destinations\TikTok;
 use WPConversionHub\Event\NormalizedEvent;
 use WPConversionHub\Support\Identity;
+use WPConversionHub\Support\Settings;
 
 final class ClickIdCaptureTest extends TestCase {
 
@@ -63,6 +64,32 @@ final class ClickIdCaptureTest extends TestCase {
 	public function testPostedFbclidBuildsFbc(): void {
 		$_POST['fbclid'] = 'posted123';
 		$this->assertStringEndsWith( '.posted123', Identity::capture()['fbc'] );
+	}
+
+	public function testOwnCookiesAreIgnoredWhenRememberingIsOff(): void {
+		$consent                       = Settings::defaults()['consent'];
+		$consent['remember_click_ids'] = false;
+		$this->configure( array(), array( 'consent' => $consent ) );
+
+		$_COOKIE['wpch_gclid']  = 'own-gclid';
+		$_COOKIE['wpch_wbraid'] = 'own-wbraid';
+		$_COOKIE['wpch_ttclid'] = 'own-ttclid';
+		$_COOKIE['wpch_fbc']    = 'fb.1.1700000000001.own';
+		$identity               = Identity::capture();
+		$this->assertArrayNotHasKey( 'gclid', $identity );
+		$this->assertArrayNotHasKey( 'wbraid', $identity );
+		$this->assertArrayNotHasKey( 'ttclid', $identity );
+		$this->assertArrayNotHasKey( 'fbc', $identity );
+
+		$_COOKIE['_gcl_aw'] = 'GCL.1700000000.vendor-gclid';
+		$_COOKIE['_fbc']    = 'fb.1.1700000000000.vendor';
+		$_GET['ttclid']     = 'url-ttclid';
+		$_POST['wbraid']    = 'posted-wbraid';
+		$identity           = Identity::capture();
+		$this->assertSame( 'vendor-gclid', $identity['gclid'] );
+		$this->assertSame( 'fb.1.1700000000000.vendor', $identity['fbc'] );
+		$this->assertSame( 'url-ttclid', $identity['ttclid'] );
+		$this->assertSame( 'posted-wbraid', $identity['wbraid'] );
 	}
 
 	public function testTikTokClickIdAndBrowserId(): void {
