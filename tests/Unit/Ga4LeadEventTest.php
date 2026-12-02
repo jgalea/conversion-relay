@@ -78,7 +78,7 @@ final class Ga4LeadEventTest extends TestCase {
 		$this->configure( array( 'ga4' => array( 'enabled' => true, 'measurement_id' => 'G-1' ) ) );
 		$GLOBALS['wpch_test_inline_scripts'] = array();
 		( new Frontend( $registry, $this->dispatcher ) )->print_data();
-		return json_decode( substr( $GLOBALS['wpch_test_inline_scripts'][0], strlen( 'window.wpchData = ' ), -1 ), true );
+		return json_decode( rtrim( substr( $GLOBALS['wpch_test_inline_scripts'][0], strlen( 'window.wpchData = ' ) ), "; \t\n\r" ), true );
 	}
 
 	public function testBrowserGetsTheSameLeadNameAsTheServer(): void {

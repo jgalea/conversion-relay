@@ -40,8 +40,9 @@ final class DeliveryRecheckTest extends TestCase {
 	 * @param array<string,mixed> $change
 	 */
 	public function testWorkerSkipsADestinationWhoseSettingsChangedAfterCapture( array $change ): void {
-		$args = $this->queueMetaForm();
+		$args                           = $this->queueMetaForm();
 		$GLOBALS['wpch_test_scheduled'] = array();
+		$GLOBALS['wpch_test_http']      = array();
 
 		$this->configure(
 			array( 'meta' => array_merge( $this->metaServer()['meta'], $change ) ),
@@ -52,7 +53,19 @@ final class DeliveryRecheckTest extends TestCase {
 		$this->assertSame( array(), $GLOBALS['wpch_test_http'], 'nothing goes out' );
 		$this->assertSame( array(), $GLOBALS['wpch_test_scheduled'], 'and nothing is retried' );
 		$this->assertSame( EventLog::STATUS_SKIPPED, $this->logStatus( $args['event']['event_id'], 'meta' ) );
-		$this->assertNotSame( '', EventLog::recent( 1 )[0]['response'], 'the row says why' );
+		$this->assertNotSame( '', $this->row( $args['event']['event_id'] )['response'], 'the row says why' );
+	}
+
+	/**
+	 * @return array<string,mixed>
+	 */
+	private function row( string $event_id ): array {
+		foreach ( EventLog::recent( 500 ) as $row ) {
+			if ( $row['event_id'] === $event_id && 'meta' === $row['destination'] ) {
+				return $row;
+			}
+		}
+		$this->fail( 'no log row for ' . $event_id );
 	}
 
 	public function testASkippedDeliveryCanBeRequeuedFromItsLogRowOnly(): void {
@@ -62,7 +75,7 @@ final class DeliveryRecheckTest extends TestCase {
 			array( 'consent' => array( 'ads_default' => 'granted' ) )
 		);
 		$this->dispatcher->deliver( $args );
-		$row = EventLog::recent( 1 )[0];
+		$row = $this->row( $args['event']['event_id'] );
 		$this->assertSame( EventLog::STATUS_SKIPPED, $row['status'] );
 
 		$this->assertSame( array(), EventLog::stuck(), 'retry all leaves skipped rows alone' );
@@ -74,7 +87,8 @@ final class DeliveryRecheckTest extends TestCase {
 	}
 
 	public function testWorkerStillSendsWhenSettingsAreUnchanged(): void {
-		$args = $this->queueMetaForm();
+		$args                      = $this->queueMetaForm();
+		$GLOBALS['wpch_test_http'] = array();
 		$this->dispatcher->deliver( $args );
 
 		$this->assertCount( 1, $GLOBALS['wpch_test_http'] );

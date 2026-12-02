@@ -15,13 +15,15 @@ final class ClickIdCaptureTest extends TestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
-		$_GET  = array();
-		$_POST = array();
+		$_GET    = array();
+		$_POST   = array();
+		$_COOKIE = array();
 	}
 
 	protected function tearDown(): void {
-		$_GET  = array();
-		$_POST = array();
+		$_GET    = array();
+		$_POST   = array();
+		$_COOKIE = array();
 		parent::tearDown();
 	}
 

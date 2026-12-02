@@ -219,6 +219,12 @@ if ( ! class_exists( 'WP_REST_Response' ) ) {
 			$this->status = $status;
 		}
 		public function header( $key, $value ) {}
+		public function get_data() {
+			return $this->data;
+		}
+		public function get_status() {
+			return $this->status;
+		}
 	}
 }
 function wp_safe_remote_get( $url, $args = array() ) {
