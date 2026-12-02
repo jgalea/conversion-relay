@@ -330,6 +330,20 @@ test( 'replaces a form id longer than the log keeps', () => {
 	assert.strictEqual( env.window.wpch.eventId( form ), 'b'.repeat( 32 ), 'a 32-character id is kept' );
 } );
 
+test( 'never fires a destination whose browser copy is off', () => {
+	const fbq = fbqRecorder();
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null, browser: 'off' } },
+			events: [ { event: { event_id: 'off-1', type: 'purchase' }, destinations: [ 'meta' ] } ]
+		},
+		{ window: { fbq } }
+	);
+	env.window.wpch.track( 'form_submission', { server: false } );
+	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'track' ).length, 0 );
+} );
+
 const clickData = ( extra ) => Object.assign( { destinations: {}, events: [], clickIds: true, gate: { ads: false, analytics: true, dnt: false } }, extra || {} );
 const SEARCH = '?gclid=g-123&fbclid=fb_456&ttclid=tt789&wbraid=wb1';
 

@@ -98,14 +98,15 @@ final class Frontend {
 				continue;
 			}
 			$server = $server || in_array( DestinationInterface::TRANSPORT_SERVER, $destination->transports(), true );
-			if ( ! in_array( DestinationInterface::TRANSPORT_CLIENT, $destination->transports(), true ) ) {
+			$mode   = Dispatcher::browser_mode( $destination );
+			if ( ! in_array( DestinationInterface::TRANSPORT_CLIENT, $destination->transports(), true ) || ! Dispatcher::pixel_runs( $destination, $mode ) ) {
 				continue;
 			}
 			$configs[ $destination->id() ] = $destination->client_config();
 			$rules[ $destination->id() ]   = array(
 				'category' => $destination->consent_category(),
 				'events'   => Settings::dest_events( $destination->id() ),
-				'browser'  => Dispatcher::browser_mode( $destination ),
+				'browser'  => $mode,
 			);
 		}
 

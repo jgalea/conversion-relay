@@ -105,9 +105,9 @@ final class PairedFrontendTest extends TestCase {
 		$registry->add_source( $this->formSource() );
 		$registry->add_source( new ContactForm7() );
 
-		$settings                 = Settings::defaults();
-		$settings['sources']      = array( 'forms' => array( 'enabled' => true ) );
-		$settings['destinations'] = array(
+		$settings                                  = Settings::defaults();
+		$settings['sources']                       = array( 'forms' => array( 'enabled' => true ) );
+		$settings['destinations']                  = array(
 			'pair' => array(
 				'enabled' => true,
 				'browser' => 'relay',
@@ -167,6 +167,45 @@ final class PairedFrontendTest extends TestCase {
 		$GLOBALS['wpch_test_inline_scripts']         = array();
 		$GLOBALS['wpch_test_caps']['manage_options'] = true;
 		$this->assertSame( array( 'meta' => array( '123' ) ), $this->printed( $registry )['detected'] );
+	}
+
+	/**
+	 * @return array<string,mixed>
+	 */
+	private function pixelsFor( string $meta_mode, string $tiktok_mode ): array {
+		$registry = new Registry();
+		$registry->add_destination( new \WPConversionHub\Destinations\MetaAds() );
+		$registry->add_destination( new \WPConversionHub\Destinations\TikTok() );
+		$this->configure(
+			array(
+				'meta'   => array(
+					'enabled'      => true,
+					'pixel_id'     => '123',
+					'access_token' => 'tok',
+					'browser'      => $meta_mode,
+				),
+				'tiktok' => array(
+					'enabled'      => true,
+					'pixel_code'   => 'C4ABCDEF1234567890',
+					'access_token' => 'tok',
+					'browser'      => $tiktok_mode,
+				),
+			)
+		);
+		$GLOBALS['wpch_test_inline_scripts'] = array();
+		return (array) ( $this->printed( $registry )['destinations'] ?? array() );
+	}
+
+	public function test_off_mode_keeps_the_relay_pixel_off_the_page(): void {
+		$this->assertArrayHasKey( 'meta', $this->pixelsFor( 'auto', 'relay' ) );
+		$this->assertArrayNotHasKey( 'meta', $this->pixelsFor( 'off', 'relay' ) );
+		$this->assertArrayNotHasKey( 'tiktok', $this->pixelsFor( 'auto', 'off' ) );
+	}
+
+	public function test_tiktok_pixel_loads_only_in_relay_mode(): void {
+		$this->assertArrayHasKey( 'tiktok', $this->pixelsFor( 'auto', 'relay' ) );
+		$this->assertArrayNotHasKey( 'tiktok', $this->pixelsFor( 'auto', 'auto' ) );
+		$this->assertArrayNotHasKey( 'tiktok', $this->pixelsFor( 'auto', 'site' ) );
 	}
 
 	public function test_server_only_setup_still_prints_data_for_click_ids(): void {

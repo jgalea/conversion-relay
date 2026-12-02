@@ -631,6 +631,9 @@
 	// Same rules as the server: the destination's event list, then consent.
 	function permitted( id, type ) {
 		var rule = ( data.rules || {} )[ id ];
+		if ( rule && rule.browser === 'off' ) {
+			return false;
+		}
 		if ( rule && rule.events && rule.events.indexOf( type ) === -1 ) {
 			return false;
 		}

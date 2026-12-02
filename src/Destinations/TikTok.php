@@ -30,9 +30,10 @@ final class TikTok extends AbstractDestination {
 		return array_merge(
 			parent::capabilities(),
 			array(
-				'revenue'   => true,
-				'user_data' => true,
-				'dedup'     => 'event_id',
+				'revenue'             => true,
+				'user_data'           => true,
+				'dedup'               => 'event_id',
+				'pixel_only_in_relay' => true,
 			)
 		);
 	}

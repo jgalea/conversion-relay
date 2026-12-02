@@ -7,6 +7,7 @@ namespace WPConversionHub\Admin;
 use WPConversionHub\Destinations\DestinationInterface;
 use WPConversionHub\Event\EventType;
 use WPConversionHub\Event\NormalizedEvent;
+use WPConversionHub\Hub\Dispatcher;
 use WPConversionHub\Hub\Queue;
 use WPConversionHub\Storage\EventLog;
 use WPConversionHub\Support\Identity;
@@ -257,7 +258,7 @@ final class SettingsPage {
 			}
 
 			if ( in_array( DestinationInterface::TRANSPORT_SERVER, $dest->transports(), true ) && in_array( DestinationInterface::TRANSPORT_CLIENT, $dest->transports(), true ) ) {
-				$this->render_browser_mode( $id, $cfg );
+				$this->render_browser_mode( $dest, $cfg );
 			}
 
 			$this->render_events( $id );
@@ -316,15 +317,18 @@ final class SettingsPage {
 	/**
 	 * @param array<string,mixed> $cfg
 	 */
-	private function render_browser_mode( string $dest_id, array $cfg ): void {
-		$labels = array(
-			'auto'  => __( 'Automatic', 'conversion-relay' ),
+	private function render_browser_mode( DestinationInterface $dest, array $cfg ): void {
+		$dest_id = $dest->id();
+		$labels  = array(
+			'auto'  => Dispatcher::pixel_runs( $dest, 'auto' )
+				? __( 'Automatic: the server copy, plus Conversion Relay\'s pixel for events only the browser sees', 'conversion-relay' )
+				: __( 'Automatic: the server copy only', 'conversion-relay' ),
 			'relay' => __( 'Conversion Relay\'s pixel, matched to the server copy', 'conversion-relay' ),
 			'site'  => __( 'Your site\'s own tag, matched to the server copy', 'conversion-relay' ),
 			'off'   => __( 'Server copy only', 'conversion-relay' ),
 		);
-		$modes  = Settings::dest_browser_modes( $dest_id );
-		$mode   = Settings::dest_browser( $dest_id );
+		$modes   = Settings::dest_browser_modes( $dest_id );
+		$mode    = Settings::dest_browser( $dest_id );
 
 		echo '<div class="wpch-field">';
 		printf( '<label for="wpch-%s-browser">%s</label>', esc_attr( $dest_id ), esc_html__( 'Browser copy', 'conversion-relay' ) );

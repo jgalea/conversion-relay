@@ -83,7 +83,7 @@ final class Dispatcher {
 				continue;
 			}
 
-			if ( $client_capable && 'server_only' !== $channel ) {
+			if ( $client_capable && 'server_only' !== $channel && self::pixel_runs( $destination, self::browser_mode( $destination ) ) ) {
 				$client_dests[] = $destination->id();
 			}
 		}
@@ -103,6 +103,18 @@ final class Dispatcher {
 	public static function browser_mode( DestinationInterface $destination ): string {
 		$mode = Settings::dest_browser( $destination->id() );
 		return in_array( $mode, Settings::dest_browser_modes( $destination->id(), $destination ), true ) ? $mode : 'auto';
+	}
+
+	/**
+	 * Whether Conversion Relay's own pixel runs for a destination in a browser
+	 * mode: never when the browser copy is off, and only in relay mode for a
+	 * destination whose automatic mode is server-only.
+	 */
+	public static function pixel_runs( DestinationInterface $destination, string $mode ): bool {
+		if ( 'off' === $mode ) {
+			return false;
+		}
+		return 'relay' === $mode || empty( $destination->capabilities()['pixel_only_in_relay'] );
 	}
 
 	private function route_server( NormalizedEvent $event, DestinationInterface $destination ): bool {
