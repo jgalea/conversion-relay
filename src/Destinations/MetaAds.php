@@ -37,7 +37,7 @@ final class MetaAds extends AbstractDestination {
 				'items'     => false,
 				'revenue'   => true,
 				'user_data' => true,
-				'dedup'     => true,
+				'dedup'     => 'event_id',
 			)
 		);
 	}

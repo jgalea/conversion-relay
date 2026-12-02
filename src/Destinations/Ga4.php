@@ -17,6 +17,8 @@ final class Ga4 extends AbstractDestination {
 	private const MP_ENDPOINT = 'https://www.google-analytics.com/mp/collect';
 	private const MP_DEBUG    = 'https://www.google-analytics.com/debug/mp/collect';
 
+	public const LEAD_EVENT_OPTION = 'wpch_ga4_form_event';
+
 	public function id(): string {
 		return 'ga4';
 	}
@@ -144,6 +146,9 @@ final class Ga4 extends AbstractDestination {
 			EventType::REFUND         => 'refund',
 			EventType::FILE_DOWNLOAD  => 'file_download',
 		);
+		if ( EventType::FORM_SUBMISSION === $type ) {
+			return 'form_submission' === get_option( self::LEAD_EVENT_OPTION ) ? 'form_submission' : 'generate_lead';
+		}
 		return $map[ $type ] ?? sanitize_key( $type );
 	}
 
