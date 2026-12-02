@@ -16,12 +16,15 @@ final class PairedEventIdTest extends TestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
-		$_POST              = array();
-		$_COOKIE['wpch_cq'] = 'visitor1';
+		$_GET    = array();
+		$_POST   = array();
+		$_COOKIE = array( 'wpch_cq' => 'visitor1' );
 	}
 
 	protected function tearDown(): void {
-		$_POST = array();
+		$_GET    = array();
+		$_POST   = array();
+		$_COOKIE = array();
 		parent::tearDown();
 	}
 
@@ -82,6 +85,7 @@ final class PairedEventIdTest extends TestCase {
 		$_POST['_wpch_eid'] = 'short';
 		$this->cf7()->on_sent( $this->form() );
 
+		$this->assertCount( 1, $this->events );
 		$this->assertNotSame( 'short', $this->events[0]->event_id );
 		$this->assertNotSame( '', $this->events[0]->event_id );
 	}
@@ -112,6 +116,7 @@ final class PairedEventIdTest extends TestCase {
 		$this->assertCount( 1, $response['wpch']['events'] );
 		$this->assertSame( self::EID, $response['wpch']['events'][0]['event']['event_id'] );
 		$this->assertSame( array( 'meta' ), $response['wpch']['events'][0]['destinations'] );
+		$this->assertArrayNotHasKey( 'wpch', $source->feedback_response( array( 'status' => 'mail_sent' ) ), 'a second response carries nothing' );
 		$this->assertSame( array(), ClientQueue::flush(), 'the next page view does not fire it again' );
 	}
 

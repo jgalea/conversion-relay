@@ -46,7 +46,11 @@ final class ContactForm7 extends AbstractSource {
 		if ( '' === $this->last_event_id || ! is_array( $response ) ) {
 			return $response;
 		}
-		$response['wpch'] = array( 'events' => ClientQueue::take( $this->last_event_id ) );
+		$events              = ClientQueue::take( $this->last_event_id );
+		$this->last_event_id = '';
+		if ( ! empty( $events ) ) {
+			$response['wpch'] = array( 'events' => $events );
+		}
 		return $response;
 	}
 
