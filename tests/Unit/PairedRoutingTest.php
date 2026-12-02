@@ -177,6 +177,25 @@ final class PairedRoutingTest extends TestCase {
 		$this->assertSame( 'abcdef0123456789abcdef01', $out[0]['event']['event_id'] );
 	}
 
+	public function test_a_repeat_of_a_recorded_event_queues_no_second_browser_copy(): void {
+		$this->enable(
+			array(
+				'pair' => 'relay',
+				'own'  => 'site',
+			)
+		);
+		$hub = $this->hub( $this->fake( 'pair', self::BOTH, 'event_id' ), $this->fake( 'own', self::BOTH, 'event_id' ) );
+
+		$hub->dispatch( $this->lead() );
+		$this->assertCount( 1, ClientQueue::flush() );
+
+		$GLOBALS['wpch_test_scheduled'] = array();
+		$hub->dispatch( $this->lead() );
+
+		$this->assertSame( array(), $this->queued(), 'the server copy is deduplicated' );
+		$this->assertSame( array(), ClientQueue::flush(), 'and so is the browser copy' );
+	}
+
 	public function test_off_mode_sends_server_only(): void {
 		$this->enable( array( 'pair' => 'off' ) );
 		$this->hub( $this->fake( 'pair', self::BOTH, 'event_id' ) )->dispatch( $this->lead() );

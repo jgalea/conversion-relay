@@ -67,10 +67,13 @@ final class Dispatcher {
 			$client_capable = in_array( DestinationInterface::TRANSPORT_CLIENT, $transports, true );
 
 			if ( $server_capable && 'client_only' !== $channel && self::server_allowed( $event, $destination ) ) {
-				$this->route_server( $event, $destination );
+				// A repeat of an event already logged (an order completed after it
+				// was paid) would fire the browser copy again, in whoever's browser
+				// triggered the repeat.
+				$recorded = $this->route_server( $event, $destination );
 
 				$mode = self::browser_mode( $destination );
-				if ( 'server_only' !== $channel ) {
+				if ( $recorded && 'server_only' !== $channel ) {
 					if ( 'relay' === $mode ) {
 						$client_dests[] = $destination->id();
 					} elseif ( 'site' === $mode ) {
@@ -102,7 +105,7 @@ final class Dispatcher {
 		return in_array( $mode, Settings::dest_browser_modes( $destination->id(), $destination ), true ) ? $mode : 'auto';
 	}
 
-	private function route_server( NormalizedEvent $event, DestinationInterface $destination ): void {
+	private function route_server( NormalizedEvent $event, DestinationInterface $destination ): bool {
 		// The event log persists for up to 30 days, so keep raw PII and the
 		// visitor's IP/UA out of it.
 		$log_payload = $event->to_array();
@@ -123,6 +126,8 @@ final class Dispatcher {
 				EventLog::mark_unscheduled( $event->event_id, $destination->id(), Queue::unscheduled_message() );
 			}
 		}
+
+		return $recorded;
 	}
 
 	/**
