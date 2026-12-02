@@ -505,6 +505,41 @@ test( 'a tag script that fails to inject is tried again on the next event', () =
 	assert.deepStrictEqual( env.scripts, [ 'https://www.googletagmanager.com/gtm.js?id=GTM-RETRY' ] );
 } );
 
+const ttData = () => ( {
+	destinations: { tiktok: { pixel_code: 'CTT1' } },
+	rules: { tiktok: { category: 'advertising', events: null } },
+	events: [ { event: { event_id: 'tt-a', type: 'purchase' }, destinations: [ 'tiktok' ] } ]
+} );
+
+test( 'TikTok bootstraps onto a bare ttq array the site left behind', () => {
+	const stub = [];
+	const env = run( ttData(), { window: { ttq: stub } } );
+	assert.strictEqual( env.window.ttq, stub, 'the site queue is kept' );
+	assert.ok( env.window.ttq._i.CTT1.some( ( c ) => c[ 0 ] === 'track' ), 'the purchase is queued for the pixel' );
+} );
+
+test( 'a TikTok load that throws is tried again on the next event', () => {
+	let loads = 0;
+	const tracks = [];
+	const ttq = {
+		_i: {},
+		load( c ) {
+			loads++;
+			if ( 1 === loads ) {
+				throw new Error( 'blocked' );
+			}
+			this._i[ c ] = [];
+		},
+		instance() {
+			return { page() {}, track( name ) { tracks.push( name ); } };
+		}
+	};
+	const env = run( ttData(), { window: { ttq } } );
+	env.window.wpch.track( 'purchase', { server: false } );
+	assert.strictEqual( loads, 2 );
+	assert.deepStrictEqual( tracks, [ 'CompletePayment' ] );
+} );
+
 let failed = 0;
 for ( const [ name, fn ] of tests ) {
 	try {

@@ -203,16 +203,16 @@
 		if ( loaded[ 'ttq-' + code ] ) {
 			return;
 		}
-		loaded[ 'ttq-' + code ] = true;
 		var ttq = window.ttq;
 		if ( ttq && ttq._i && ttq._i[ code ] ) {
 			debugWarn( 'the TikTok pixel ' + code + ' is already set up on this page, so it is not loaded again.' );
+			loaded[ 'ttq-' + code ] = true;
 			return;
 		}
-		if ( ! ttq ) {
-			/* Standard TikTok pixel bootstrap. */
+		if ( ! ttq || typeof ttq.load !== 'function' ) {
+			/* Standard TikTok pixel bootstrap, onto a queue the site may have started. */
 			window.TiktokAnalyticsObject = 'ttq';
-			ttq = window.ttq = [];
+			ttq = window.ttq = ttq && typeof ttq.push === 'function' ? ttq : [];
 			ttq.methods = [ 'page', 'track', 'identify', 'instances', 'debug', 'on', 'off', 'once', 'ready', 'alias', 'group', 'enableCookie', 'disableCookie', 'holdConsent', 'revokeConsent', 'grantConsent' ];
 			ttq.setAndDefer = function ( t, e ) {
 				t[ e ] = function () {
@@ -243,6 +243,7 @@
 		}
 		ttq.load( code );
 		ttq.instance( code ).page();
+		loaded[ 'ttq-' + code ] = true;
 	}
 
 	function ensureFbq() {
