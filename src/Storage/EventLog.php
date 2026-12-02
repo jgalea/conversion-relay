@@ -74,10 +74,11 @@ final class EventLog {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE event_id = %s AND status <> %s',
+				'SELECT COUNT(*) FROM %i WHERE event_id = %s AND status NOT IN (%s, %s)',
 				$table,
 				$event_id,
-				self::STATUS_SENT
+				self::STATUS_SENT,
+				self::STATUS_SKIPPED
 			)
 		);
 	}
@@ -106,18 +107,26 @@ final class EventLog {
 		self::update_status( $event_id, $destination, $status, $response );
 	}
 
-	private static function update_status( string $event_id, string $destination, string $status, string $response ): void {
+	/**
+	 * Not sent because the destination changed after capture. Nothing retries it.
+	 */
+	public static function mark_skipped( string $event_id, string $destination, string $response ): void {
+		self::update_status( $event_id, $destination, self::STATUS_SKIPPED, $response, false );
+	}
+
+	private static function update_status( string $event_id, string $destination, string $status, string $response, bool $count_attempt = true ): void {
 		global $wpdb;
 		$table = Schema::table();
 		$now   = current_time( 'mysql', true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query(
 			$wpdb->prepare(
-				'UPDATE %i SET status = %s, response = %s, updated_at = %s, attempts = attempts + 1 WHERE event_id = %s AND destination = %s',
+				'UPDATE %i SET status = %s, response = %s, updated_at = %s, attempts = attempts + %d WHERE event_id = %s AND destination = %s',
 				$table,
 				$status,
 				mb_substr( $response, 0, 500 ),
 				$now,
+				$count_attempt ? 1 : 0,
 				$event_id,
 				$destination
 			)
