@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace WPConversionHub\Hub;
 
 use WPConversionHub\Destinations\DestinationInterface;
+use WPConversionHub\Event\EventType;
 use WPConversionHub\Event\NormalizedEvent;
 use WPConversionHub\Storage\EventLog;
 use WPConversionHub\Storage\IdentityStore;
@@ -46,6 +47,7 @@ final class Dispatcher {
 
 		$channel      = Settings::source_channel( $event->source );
 		$client_dests = array();
+		$expose       = false;
 
 		foreach ( $this->registry->destinations() as $destination ) {
 			if ( ! Settings::dest_enabled( $destination->id() ) || ! $destination->is_configured() ) {
@@ -66,6 +68,15 @@ final class Dispatcher {
 
 			if ( $server_capable && 'client_only' !== $channel && self::server_allowed( $event, $destination ) ) {
 				$this->route_server( $event, $destination );
+
+				$mode = self::browser_mode( $destination );
+				if ( 'server_only' !== $channel ) {
+					if ( 'relay' === $mode ) {
+						$client_dests[] = $destination->id();
+					} elseif ( 'site' === $mode ) {
+						$expose = true;
+					}
+				}
 				continue;
 			}
 
@@ -77,9 +88,18 @@ final class Dispatcher {
 		// A client-origin event was fired by the browser that sent it. Queueing it
 		// for the next page view would fire the pixel a second time, with an id Meta
 		// can't match to the first.
-		if ( ! empty( $client_dests ) && 'client' !== $event->origin ) {
-			ClientQueue::add( $this->client_event( $event ), $client_dests );
+		if ( ( ! empty( $client_dests ) || $expose ) && 'client' !== $event->origin ) {
+			ClientQueue::add( $this->client_event( $event ), $client_dests, $expose );
 		}
+	}
+
+	/**
+	 * A destination's browser mode, falling back to auto when the saved mode is
+	 * one it doesn't support (its transports or credentials changed since).
+	 */
+	public static function browser_mode( DestinationInterface $destination ): string {
+		$mode = Settings::dest_browser( $destination->id() );
+		return in_array( $mode, Settings::dest_browser_modes( $destination->id(), $destination ), true ) ? $mode : 'auto';
 	}
 
 	private function route_server( NormalizedEvent $event, DestinationInterface $destination ): void {
@@ -118,6 +138,14 @@ final class Dispatcher {
 	private static function server_allowed( NormalizedEvent $event, DestinationInterface $destination ): bool {
 		if ( 'client' !== $event->origin ) {
 			return true;
+		}
+
+		// A browser-reported form submission is only worth a server copy where the
+		// browser pixel fires too and the platform pairs the two on the event id.
+		// It is anonymous input, so a site has to opt in to accepting it.
+		if ( EventType::FORM_SUBMISSION === $event->type ) {
+			return 'relay' === self::browser_mode( $destination )
+				&& (bool) apply_filters( 'wpch_accept_client_event_ids', false, $destination->id(), $event );
 		}
 
 		return (bool) apply_filters( 'wpch_route_client_origin_to_server', false, $destination->id(), $event );
@@ -230,12 +258,13 @@ final class Dispatcher {
 	 */
 	private function client_event( NormalizedEvent $event ): array {
 		return array(
-			'event_id' => $event->event_id,
-			'type'     => $event->type,
-			'value'    => $event->value,
-			'currency' => $event->currency,
-			'items'    => $event->items,
-			'url'      => $event->url,
+			'event_id'  => $event->event_id,
+			'entity_id' => $event->entity_id,
+			'type'      => $event->type,
+			'value'     => $event->value,
+			'currency'  => $event->currency,
+			'items'     => $event->items,
+			'url'       => $event->url,
 		);
 	}
 

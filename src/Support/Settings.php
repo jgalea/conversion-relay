@@ -4,6 +4,8 @@ declare( strict_types=1 );
 
 namespace WPConversionHub\Support;
 
+use WPConversionHub\Destinations\DestinationInterface;
+
 final class Settings {
 
 	private const OPTION = 'wpch_settings';
@@ -11,6 +13,10 @@ final class Settings {
 	public const NOTICE_OPTION = 'wpch_notice_event_lists';
 
 	private const MIGRATED_OPTION = 'wpch_ads_events_migrated';
+
+	private const CLICK_IDS_MIGRATED_OPTION = 'wpch_click_ids_migrated';
+
+	private const BROWSER_MODES = array( 'auto', 'relay', 'site', 'off' );
 
 	private const DEFAULT_EVENTS = array(
 		'google_ads' => array( 'purchase' ),
@@ -44,10 +50,11 @@ final class Settings {
 			'sources'              => array(),
 			'destinations'         => array(),
 			'consent'              => array(
-				'require_consent'   => true,
-				'respect_dnt'       => true,
-				'analytics_default' => 'granted',
-				'ads_default'       => 'denied',
+				'require_consent'    => true,
+				'respect_dnt'        => true,
+				'analytics_default'  => 'granted',
+				'ads_default'        => 'denied',
+				'remember_click_ids' => true,
 			),
 			'enhanced_conversions' => false,
 		);
@@ -142,6 +149,73 @@ final class Settings {
 		$all = self::all();
 		$c   = $all['consent'] ?? array();
 		return array_merge( self::defaults()['consent'], is_array( $c ) ? $c : array() );
+	}
+
+	/**
+	 * What a server-capable destination does in the browser: auto (the server copy
+	 * stands alone), relay (Relay's own pixel fires too, with the same event id),
+	 * site (the site's own tag code gets the event id) or off.
+	 */
+	public static function dest_browser( string $id ): string {
+		$mode = self::dest_config( $id )['browser'] ?? 'auto';
+		return in_array( $mode, self::BROWSER_MODES, true ) ? (string) $mode : 'auto';
+	}
+
+	/**
+	 * The browser modes a destination supports. Relay needs both transports and
+	 * a platform that deduplicates a browser and a server copy on a shared id.
+	 *
+	 * @return string[]
+	 */
+	public static function dest_browser_modes( string $id, ?DestinationInterface $destination = null ): array {
+		$destination = $destination ?? \WPConversionHub\Plugin::instance()->registry()->destination( $id );
+		if ( null === $destination ) {
+			return array( 'auto' );
+		}
+
+		$transports = $destination->transports();
+		if ( ! in_array( DestinationInterface::TRANSPORT_SERVER, $transports, true ) ) {
+			return array( 'auto' );
+		}
+
+		$modes = array( 'auto' );
+		/** @var mixed $dedup */
+		$dedup = $destination->capabilities()['dedup'] ?? null;
+		if ( 'event_id' === $dedup && in_array( DestinationInterface::TRANSPORT_CLIENT, $transports, true ) ) {
+			$modes[] = 'relay';
+		}
+		$modes[] = 'site';
+		$modes[] = 'off';
+		return $modes;
+	}
+
+	public static function remember_click_ids(): bool {
+		return ! empty( self::consent()['remember_click_ids'] );
+	}
+
+	/**
+	 * Sites that ran an earlier version keep click ids out of cookies until the
+	 * owner turns the setting on; new installs start with it on.
+	 */
+	public static function migrate_click_ids(): void {
+		if ( false !== get_option( self::CLICK_IDS_MIGRATED_OPTION ) ) {
+			return;
+		}
+		update_option( self::CLICK_IDS_MIGRATED_OPTION, 1, false );
+
+		$stored = get_option( self::OPTION, array() );
+		if ( ! is_array( $stored ) || empty( $stored ) ) {
+			return;
+		}
+
+		$all     = self::all();
+		$consent = is_array( $all['consent'] ?? null ) ? $all['consent'] : array();
+		if ( array_key_exists( 'remember_click_ids', $consent ) ) {
+			return;
+		}
+		$consent['remember_click_ids'] = false;
+		$all['consent']                = $consent;
+		self::save( $all );
 	}
 
 	public static function enhanced_conversions_enabled(): bool {
