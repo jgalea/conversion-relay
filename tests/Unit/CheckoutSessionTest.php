@@ -35,6 +35,11 @@ final class CheckoutSessionTest extends TestCase {
 		$this->assertSame( array(), $GLOBALS['wpch_test_transients'] );
 	}
 
+	public function testPhoneBrandContainingBotIsNotABot(): void {
+		$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (Linux; Android 11; CUBOT KINGKONG) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36';
+		$this->assertTrue( CheckoutSession::should_fire( 'edd', false ) );
+	}
+
 	public function testBotCheckIsFilterable(): void {
 		$_SERVER['HTTP_USER_AGENT'] = 'Googlebot/2.1';
 		wpch_test_filter( 'conversion_relay_is_bot', static fn( bool $bot ): bool => false );

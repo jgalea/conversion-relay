@@ -10,7 +10,7 @@ final class CheckoutSession {
 
 	private const DEFAULT_SECONDS = 1800;
 
-	private const BOT_PATTERN = '/bot|crawl|spider|slurp|facebookexternalhit|bingpreview|headless|lighthouse|pingdom|uptime|monitor|curl\/|wget|python-requests|python-urllib|go-http-client|java\/|libwww|httpclient|okhttp|scrapy|phantomjs|axios|node-fetch|guzzle|postman|preview/i';
+	private const BOT_PATTERN = '/(?<!cu)bot|crawl|spider|slurp|facebookexternalhit|bingpreview|headless|lighthouse|pingdom|uptime|monitor|curl\/|wget|python-requests|python-urllib|go-http-client|java\/|libwww|httpclient|okhttp|scrapy|phantomjs|axios|node-fetch|guzzle|postman|preview/i';
 
 	public static function should_fire( string $source, bool $cart_empty ): bool {
 		if ( $cart_empty ) {
