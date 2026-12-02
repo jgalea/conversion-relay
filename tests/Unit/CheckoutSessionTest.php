@@ -85,10 +85,13 @@ final class CheckoutSessionTest extends TestCase {
 		$this->assertTrue( CheckoutSession::should_fire( 'edd', false ) );
 	}
 
-	public function testVisitorWithoutAnalyticsCookieGetsOwnToken(): void {
-		$_COOKIE = array();
+	public function testVisitorWithoutAnalyticsCookieIsKeyedByIpAndAgentWithoutSettingACookie(): void {
+		$_COOKIE                = array();
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.5';
 		$this->assertTrue( CheckoutSession::should_fire( 'edd', false ) );
-		$this->assertNotSame( '', $_COOKIE['wpch_co'] ?? '' );
+		$this->assertSame( array(), $_COOKIE );
 		$this->assertFalse( CheckoutSession::should_fire( 'edd', false ) );
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.6';
+		$this->assertTrue( CheckoutSession::should_fire( 'edd', false ) );
 	}
 }

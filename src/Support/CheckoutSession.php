@@ -6,8 +6,6 @@ namespace WPConversionHub\Support;
 
 final class CheckoutSession {
 
-	private const COOKIE = 'wpch_co';
-
 	private const DEFAULT_SECONDS = 1800;
 
 	private const BOT_PATTERN = '/(?<!cu)bot|crawl|spider|slurp|facebookexternalhit|bingpreview|headless|lighthouse|pingdom|uptime|monitor|curl\/|wget|python-requests|python-urllib|go-http-client|java\/|libwww|httpclient|okhttp|scrapy|phantomjs|axios|node-fetch|guzzle|postman|preview/i';
@@ -31,7 +29,7 @@ final class CheckoutSession {
 			return true;
 		}
 
-		$name = 'wpch_cs_' . md5( $source . '|' . self::visitor_key( $seconds ) );
+		$name = 'wpch_cs_' . md5( $source . '|' . self::visitor_key() );
 		$last = get_transient( $name );
 		if ( is_numeric( $last ) && time() - (int) $last < $seconds ) {
 			return false;
@@ -50,7 +48,7 @@ final class CheckoutSession {
 		return (bool) apply_filters( 'conversion_relay_is_bot', $bot, $ua );
 	}
 
-	private static function visitor_key( int $seconds ): string {
+	private static function visitor_key(): string {
 		$ga = self::cookie( '_ga' );
 		if ( '' !== $ga ) {
 			return $ga;
@@ -61,17 +59,10 @@ final class CheckoutSession {
 			return $cq;
 		}
 
-		$own = self::cookie( self::COOKIE );
-		if ( '' === $own ) {
-			$own = wp_generate_password( 20, false );
-			if ( ! headers_sent() ) {
-				$path = defined( 'COOKIEPATH' ) && COOKIEPATH ? COOKIEPATH : '/';
-				setcookie( self::COOKIE, $own, time() + $seconds, $path, defined( 'COOKIE_DOMAIN' ) ? COOKIE_DOMAIN : '', is_ssl(), true );
-			}
-			$_COOKIE[ self::COOKIE ] = $own;
-		}
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
 
-		return $own;
+		return wp_hash( $ip . '|' . $ua );
 	}
 
 	private static function cookie( string $name ): string {
