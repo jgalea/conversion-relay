@@ -151,3 +151,16 @@ function wcs_get_subscriptions_for_order( $order, $args = array() ) {
 		},
 	) : array();
 }
+function wp_remote_get( $url, $args = array() ) {
+	$GLOBALS['wpch_test_http_get'][] = $url;
+	return array(
+		'response' => array( 'code' => 200 ),
+		'body'     => $GLOBALS['wpch_test_pages'][ $url ] ?? '',
+	);
+}
+function wp_parse_url( $url, $component = -1 ) {
+	return parse_url( $url, $component );
+}
+function get_site_option( $name, $default = false ) {
+	return $GLOBALS['wpch_test_site_options'][ $name ] ?? $default;
+}
