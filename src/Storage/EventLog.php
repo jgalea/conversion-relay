@@ -254,6 +254,8 @@ final class EventLog {
 	 * Rows that are not coming back on their own: dead-lettered ones, failed
 	 * ones that have outlived the longest retry backoff without being re-queued,
 	 * and failed ones with no attempt, whose delivery could never be scheduled.
+	 * A skipped row is included only when asked for by id, once its destination
+	 * has been fixed.
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */
@@ -264,13 +266,15 @@ final class EventLog {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE (%d = 0 OR id = %d) AND (status = %s OR (status = %s AND (updated_at < %s OR attempts = 0))) ORDER BY id ASC LIMIT 500',
+				'SELECT * FROM %i WHERE (%d = 0 OR id = %d) AND (status = %s OR (status = %s AND (updated_at < %s OR attempts = 0)) OR (%d > 0 AND status = %s)) ORDER BY id ASC LIMIT 500',
 				$table,
 				$id,
 				$id,
 				self::STATUS_DEAD,
 				self::STATUS_FAILED,
-				$cutoff
+				$cutoff,
+				$id,
+				self::STATUS_SKIPPED
 			),
 			ARRAY_A
 		);

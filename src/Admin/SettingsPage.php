@@ -612,7 +612,7 @@ final class SettingsPage {
 			EventLog::STATUS_SKIPPED => __( 'Skipped', 'conversion-relay' ),
 		);
 
-		echo '<p class="wpch-legend description">' . esc_html__( 'Pending: queued for delivery. Sent: accepted by the platform. Failed: will retry with a growing delay. Gave up: all retries used or refused by the platform, re-queue it once the cause is fixed. Skipped: the destination was turned off, incomplete or no longer takes that event when it came up for delivery.', 'conversion-relay' ) . '</p>';
+		echo '<p class="wpch-legend description">' . esc_html__( 'Pending: queued for delivery. Sent: accepted by the platform. Failed: will retry with a growing delay. Gave up: all retries used or refused by the platform, re-queue it once the cause is fixed. Skipped: the destination was turned off, incomplete or no longer takes that event when it came up for delivery, re-queue it once the setting is fixed.', 'conversion-relay' ) . '</p>';
 
 		printf( '<form method="get" class="wpch-status-bar"><input type="hidden" name="page" value="%s" /><input type="hidden" name="tab" value="status" />', esc_attr( self::SLUG ) );
 		echo '<label class="screen-reader-text" for="wpch-f-status">' . esc_html__( 'Filter by status', 'conversion-relay' ) . '</label><select id="wpch-f-status" name="status"><option value="">' . esc_html__( 'All statuses', 'conversion-relay' ) . '</option>';
@@ -654,7 +654,7 @@ final class SettingsPage {
 		}
 		foreach ( $rows as $row ) {
 			$row_status = (string) ( $row['status'] ?? '' );
-			$retry      = in_array( $row_status, array( EventLog::STATUS_FAILED, EventLog::STATUS_DEAD ), true )
+			$retry      = in_array( $row_status, array( EventLog::STATUS_FAILED, EventLog::STATUS_DEAD, EventLog::STATUS_SKIPPED ), true )
 				? sprintf( '<button type="submit" class="button button-small" name="wpch_op" value="retry:%d">%s</button>', (int) $row['id'], esc_html__( 'Re-queue', 'conversion-relay' ) )
 				: '';
 			printf(

@@ -55,6 +55,24 @@ final class DeliveryRecheckTest extends TestCase {
 		$this->assertNotSame( '', EventLog::recent( 1 )[0]['response'], 'the row says why' );
 	}
 
+	public function testASkippedDeliveryCanBeRequeuedFromItsLogRowOnly(): void {
+		$args = $this->queueMetaForm();
+		$this->configure(
+			array( 'meta' => array_merge( $this->metaServer()['meta'], array( 'enabled' => false ) ) ),
+			array( 'consent' => array( 'ads_default' => 'granted' ) )
+		);
+		$this->dispatcher->deliver( $args );
+		$row = EventLog::recent( 1 )[0];
+		$this->assertSame( EventLog::STATUS_SKIPPED, $row['status'] );
+
+		$this->assertSame( array(), EventLog::stuck(), 'retry all leaves skipped rows alone' );
+
+		$GLOBALS['wpch_test_scheduled'] = array();
+		$this->assertSame( 1, \WPConversionHub\Hub\Queue::retry_rows( EventLog::stuck( (int) $row['id'] ) ) );
+		$this->assertSame( EventLog::STATUS_PENDING, $this->logStatus( $args['event']['event_id'], 'meta' ) );
+		$this->assertCount( 1, $this->queued() );
+	}
+
 	public function testWorkerStillSendsWhenSettingsAreUnchanged(): void {
 		$args = $this->queueMetaForm();
 		$this->dispatcher->deliver( $args );
