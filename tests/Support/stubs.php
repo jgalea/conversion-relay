@@ -6,7 +6,17 @@ declare( strict_types=1 );
 // phpcs:disable
 
 function sanitize_text_field( $v ) {
-	return trim( strip_tags( (string) $v ) );
+	$v = trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( (string) $v ) ) );
+	while ( preg_match( '/%[a-f0-9]{2}/i', $v, $m ) ) {
+		$v = str_replace( $m[0], '', $v );
+	}
+	return $v;
+}
+function _n( $single, $plural, $number, $domain = 'default' ) {
+	return 1 === (int) $number ? $single : $plural;
+}
+function get_current_user_id() {
+	return (int) ( $GLOBALS['wpch_test_user_id'] ?? 1 );
 }
 function wp_generate_password( $length = 12, $special = true ) {
 	return substr( md5( uniqid( '', true ) ), 0, (int) $length );

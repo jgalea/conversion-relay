@@ -433,7 +433,7 @@ final class SettingsPage {
 			wp_die( esc_html__( 'Unauthorized', 'conversion-relay' ), '', array( 'response' => 403 ) );
 		}
 
-		$url = isset( $_POST['wpch_scan_url'] ) ? esc_url_raw( trim( sanitize_text_field( wp_unslash( $_POST['wpch_scan_url'] ) ) ) ) : '';
+		$url = isset( $_POST['wpch_scan_url'] ) && is_string( $_POST['wpch_scan_url'] ) ? esc_url_raw( trim( wp_unslash( $_POST['wpch_scan_url'] ) ) ) : '';
 		if ( '' !== $url && ! TagScan::same_site( $url ) ) {
 			$this->flash( 'error', __( 'Enter a page on this site to scan.', 'conversion-relay' ) );
 		} else {
