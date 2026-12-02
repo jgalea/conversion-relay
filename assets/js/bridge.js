@@ -329,12 +329,12 @@
 		meta: function ( cfg, ev ) {
 			ensureFbq();
 			if ( ! handlers.meta._init && cfg.pixel_id ) {
-				handlers.meta._init = true;
 				if ( fbqHasPixel( String( cfg.pixel_id ) ) ) {
 					debugWarn( 'the Meta pixel ' + cfg.pixel_id + ' is already set up on this page, so it is not set up again.' );
 				} else {
 					window.fbq( 'init', cfg.pixel_id );
 				}
+				handlers.meta._init = true;
 			}
 			var params = {};
 			if ( ev.value != null ) params.value = ev.value;

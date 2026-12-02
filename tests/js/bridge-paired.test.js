@@ -540,6 +540,29 @@ test( 'a TikTok load that throws is tried again on the next event', () => {
 	assert.deepStrictEqual( tracks, [ 'CompletePayment' ] );
 } );
 
+test( 'a Meta init that throws is tried again on the next event', () => {
+	let inits = 0;
+	const fbq = fbqRecorder();
+	const wrapped = function ( cmd ) {
+		if ( 'init' === cmd && 1 === ++inits ) {
+			throw new Error( 'blocked' );
+		}
+		return fbq.apply( null, arguments );
+	};
+	wrapped.queue = [];
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '777' } },
+			rules: { meta: { category: 'advertising', events: null } },
+			events: [ { event: { event_id: 'mi-1', type: 'purchase' }, destinations: [ 'meta' ] } ]
+		},
+		{ window: { fbq: wrapped } }
+	);
+	env.window.wpch.track( 'purchase', { server: false } );
+	assert.strictEqual( inits, 2 );
+	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'track' ).length, 1 );
+} );
+
 let failed = 0;
 for ( const [ name, fn ] of tests ) {
 	try {
