@@ -804,29 +804,100 @@
 		document.cookie = name + '=' + encodeURIComponent( value ) + '; path=/; max-age=' + ( days * 86400 ) + '; SameSite=Lax' + ( location.protocol === 'https:' ? '; Secure' : '' );
 	}
 
-	function rememberClickIds( changed ) {
-		if ( ! data.clickIds || ! marketingAllowed( changed ) ) {
-			return;
+	// Ids from a landing URL wait in sessionStorage (this tab only, no cookie)
+	// until the visitor answers the consent banner, so accepting on a later
+	// page still keeps them.
+	var PENDING = 'wpch_click_ids';
+
+	function pendingStore() {
+		try {
+			return window.sessionStorage || null;
+		} catch ( e ) {
+			return null;
 		}
+	}
+
+	function readPending() {
+		var store = pendingStore();
+		try {
+			var saved = store ? JSON.parse( store.getItem( PENDING ) || 'null' ) : null;
+			return saved && 'object' === typeof saved ? saved : {};
+		} catch ( e ) {
+			return {};
+		}
+	}
+
+	function writePending( ids ) {
+		var store = pendingStore();
+		try {
+			if ( store ) {
+				store.setItem( PENDING, JSON.stringify( ids ) );
+			}
+		} catch ( e ) {}
+	}
+
+	function clearPending() {
+		var store = pendingStore();
+		try {
+			if ( store ) {
+				store.removeItem( PENDING );
+			}
+		} catch ( e ) {}
+	}
+
+	function landingIds() {
+		var ids = {};
 		var params;
 		try {
 			params = new URLSearchParams( location.search || '' );
 		} catch ( e ) {
-			return;
+			return ids;
 		}
-		Object.keys( CLICK_IDS ).forEach( function ( key ) {
+		Object.keys( CLICK_IDS ).concat( [ 'fbclid' ] ).forEach( function ( key ) {
 			var value = params.get( key );
 			if ( value && value.length <= 500 ) {
-				setCookie( 'wpch_' + key, value, CLICK_IDS[ key ] );
+				ids[ key ] = value;
 			}
 		} );
-		var fbclid = params.get( 'fbclid' );
-		if ( fbclid && fbclid.length <= 500 && ! hasCookie( '_fbc' ) ) {
-			setCookie( 'wpch_fbc', 'fb.1.' + Date.now() + '.' + fbclid, 90 );
+		if ( ids.fbclid ) {
+			ids.fbclid_at = Date.now();
+		}
+		return ids;
+	}
+
+	function validId( value ) {
+		return 'string' === typeof value && value.length > 0 && value.length <= 500;
+	}
+
+	function rememberClickIds( changed ) {
+		var gate = data.gate;
+		if ( ! data.clickIds || ( gate && gate.dnt && ( navigator.doNotTrack === '1' || window.doNotTrack === '1' ) ) ) {
+			return;
+		}
+		var ids = readPending();
+		var landing = landingIds();
+		Object.keys( landing ).forEach( function ( key ) {
+			ids[ key ] = landing[ key ];
+		} );
+		if ( ! marketingAllowed( changed ) ) {
+			if ( Object.keys( landing ).length ) {
+				writePending( ids );
+			}
+			return;
+		}
+		clearPending();
+		Object.keys( CLICK_IDS ).forEach( function ( key ) {
+			if ( validId( ids[ key ] ) ) {
+				setCookie( 'wpch_' + key, ids[ key ], CLICK_IDS[ key ] );
+			}
+		} );
+		if ( validId( ids.fbclid ) && ! hasCookie( '_fbc' ) ) {
+			setCookie( 'wpch_fbc', 'fb.1.' + ( parseInt( ids.fbclid_at, 10 ) || Date.now() ) + '.' + ids.fbclid, 90 );
 		}
 	}
 
 	function forgetClickIds() {
+		clearPending();
 		Object.keys( CLICK_IDS ).concat( [ 'fbc' ] ).forEach( function ( key ) {
 			if ( hasCookie( 'wpch_' + key ) ) {
 				setCookie( 'wpch_' + key, '', 0 );

@@ -687,6 +687,37 @@ test( 'a relayed form submission posts no server copy without marketing consent'
 	assert.strictEqual( posts.length, 1, 'posted once consent is given' );
 } );
 
+function fakeSession() {
+	const items = {};
+	return {
+		items,
+		getItem: ( k ) => ( k in items ? items[ k ] : null ),
+		setItem: ( k, v ) => ( items[ k ] = String( v ) ),
+		removeItem: ( k ) => delete items[ k ]
+	};
+}
+
+test( 'click ids from the landing page are kept when consent comes on a later page', () => {
+	const sessionStorage = fakeSession();
+	const landing = run( clickData(), { search: SEARCH, window: { sessionStorage, wp_has_consent: () => false } } );
+	assert.deepStrictEqual( landing.cookieWrites, [], 'no cookie before consent' );
+
+	const later = run( clickData(), { search: '', window: { sessionStorage, wp_has_consent: () => false } } );
+	later.document.dispatchEvent( { type: 'wp_listen_for_consent_change', detail: { marketing: 'allow' } } );
+	assert.strictEqual( later.cookies.wpch_gclid, 'g-123' );
+	assert.strictEqual( later.cookies.wpch_ttclid, 'tt789' );
+	assert.match( later.cookies.wpch_fbc, /^fb\.1\.\d{13}\.fb_456$/ );
+	assert.deepStrictEqual( Object.keys( sessionStorage.items ), [], 'the pending ids are cleared once written' );
+} );
+
+test( 'denying marketing consent drops the pending click ids', () => {
+	const sessionStorage = fakeSession();
+	const env = run( clickData(), { search: SEARCH, window: { sessionStorage, wp_has_consent: () => false } } );
+	assert.ok( Object.keys( sessionStorage.items ).length, 'held while undecided' );
+	env.document.dispatchEvent( { type: 'wp_listen_for_consent_change', detail: { marketing: 'deny' } } );
+	assert.deepStrictEqual( Object.keys( sessionStorage.items ), [] );
+} );
+
 let failed = 0;
 for ( const [ name, fn ] of tests ) {
 	try {
