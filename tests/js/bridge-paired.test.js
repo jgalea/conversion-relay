@@ -718,6 +718,35 @@ test( 'denying marketing consent drops the pending click ids', () => {
 	assert.deepStrictEqual( Object.keys( sessionStorage.items ), [] );
 } );
 
+test( 'conversions reach the site\'s own code only with marketing consent', () => {
+	const data = () => ( {
+		destinations: {},
+		gate: { ads: false, analytics: true, dnt: false },
+		events: [ { event: { event_id: 'x-1', type: 'purchase', entity_id: '9' }, destinations: [], expose: true } ]
+	} );
+	let env = run( data() );
+	assert.strictEqual( env.window.wpch.events.length, 0, 'no wpch.events entry when consent is denied' );
+
+	env = run( data(), { window: { wp_has_consent: ( c ) => 'marketing' === c } } );
+	assert.strictEqual( env.window.wpch.events.length, 1, 'listed once consent is given' );
+} );
+
+test( 'wpch:conversion is not dispatched without marketing consent', () => {
+	const fired = [];
+	const data = { destinations: {}, gate: { ads: false, analytics: true, dnt: false }, events: [] };
+	const env = run( data );
+	env.document.addEventListener( 'wpch:conversion', ( e ) => fired.push( e.detail ) );
+	env.document.dispatchEvent( { type: 'wpcf7mailsent', target: makeForm( 'wpcf7-form' ), detail: { apiResponse: { wpch: { events: [ { event: { event_id: 'cf-1', type: 'form_submission' }, destinations: [], expose: true } ] } } } } );
+	assert.strictEqual( fired.length, 0, 'denied: nothing dispatched' );
+
+	const ok = run( { destinations: {}, gate: { ads: false, analytics: true, dnt: false }, events: [] }, { window: { wp_has_consent: () => true } } );
+	const got = [];
+	ok.document.addEventListener( 'wpch:conversion', ( e ) => got.push( e.detail ) );
+	ok.document.dispatchEvent( { type: 'wpcf7mailsent', target: makeForm( 'wpcf7-form' ), detail: { apiResponse: { wpch: { events: [ { event: { event_id: 'cf-2', type: 'form_submission' }, destinations: [], expose: true } ] } } } } );
+	assert.strictEqual( got.length, 1, 'allowed: dispatched' );
+	assert.strictEqual( ok.window.wpch.events.length, 1 );
+} );
+
 let failed = 0;
 for ( const [ name, fn ] of tests ) {
 	try {

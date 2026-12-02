@@ -537,7 +537,11 @@
 
 	// Hands each conversion to the site's own code: pushed to wpch.events for code
 	// that loads later, and dispatched as wpch:conversion for code already listening.
+	// Site code commonly feeds these to ad pixels, so they need marketing consent.
 	function expose( ev ) {
+		if ( ! marketingAllowed() ) {
+			return;
+		}
 		if ( ev.event_id ) {
 			if ( exposed[ ev.event_id ] ) {
 				return;
