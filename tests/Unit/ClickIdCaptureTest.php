@@ -43,22 +43,57 @@ final class ClickIdCaptureTest extends TestCase {
 		$this->assertSame( 'fromcookie', Identity::capture()['gclid'] );
 	}
 
-	public function testPostedFieldIsTheLastResort(): void {
-		$_POST['gclid'] = 'posted-id';
-		$this->assertSame( 'posted-id', Identity::capture()['gclid'] );
-		$_COOKIE['_gcl_aw'] = 'GCL.1700000000.fromgcl';
-		$this->assertSame( 'fromgcl', Identity::capture()['gclid'] );
+	public function testAClickIdInTheRequestBeatsStoredCookies(): void {
+		$_COOKIE['wpch_gclid']  = 'own-cookie';
+		$_COOKIE['_gcl_aw']     = 'GCL.1700000000.fromgcl';
+		$_COOKIE['wpch_ttclid'] = 'old-tt';
+		$_POST['gclid']         = 'posted-id';
+		$_POST['ttclid']        = 'posted-tt';
+		$identity               = Identity::capture();
+		$this->assertSame( 'posted-id', $identity['gclid'] );
+		$this->assertSame( 'posted-tt', $identity['ttclid'] );
+
+		$_GET['gclid'] = 'from-query';
+		$this->assertSame( 'from-query', Identity::capture()['gclid'], 'the query beats a posted field' );
 	}
 
-	public function testFbcComesFromTheOwnCookieThenFbcThenFbclid(): void {
-		$_GET['fbclid'] = 'IwAR123';
-		$this->assertMatchesRegularExpression( '/^fb\.1\.\d{13}\.IwAR123$/', Identity::capture()['fbc'] );
-
-		$_COOKIE['_fbc'] = 'fb.1.1700000000000.vendor';
-		$this->assertSame( 'fb.1.1700000000000.vendor', Identity::capture()['fbc'] );
-
+	public function testFbclidInTheRequestBuildsAFreshFbc(): void {
+		$_COOKIE['_fbc']     = 'fb.1.1700000000000.vendor';
 		$_COOKIE['wpch_fbc'] = 'fb.1.1700000000001.own';
 		$this->assertSame( 'fb.1.1700000000001.own', Identity::capture()['fbc'] );
+		unset( $_COOKIE['wpch_fbc'] );
+		$this->assertSame( 'fb.1.1700000000000.vendor', Identity::capture()['fbc'] );
+
+		$_GET['fbclid'] = 'IwAR123';
+		$this->assertMatchesRegularExpression( '/^fb\.1\.\d{13}\.IwAR123$/', Identity::capture()['fbc'] );
+	}
+
+	public function testLongFbcAndTtclidValuesAreKeptAndMalformedFbcIsDropped(): void {
+		$long                   = str_repeat( 'a', 400 );
+		$_COOKIE['_fbc']        = 'fb.1.1700000000000.' . $long;
+		$_COOKIE['wpch_ttclid'] = $long;
+		$identity               = Identity::capture();
+		$this->assertSame( 'fb.1.1700000000000.' . $long, $identity['fbc'] );
+		$this->assertSame( $long, $identity['ttclid'] );
+
+		$_COOKIE['_fbc'] = 'not-an-fbc';
+		$this->assertArrayNotHasKey( 'fbc', Identity::capture() );
+	}
+
+	public function testTheFilterCannotOverwriteOtherIdentityFields(): void {
+		$_COOKIE['_ga_1'] = 'GS1.1.111.7';
+		$this->configure( array( 'ga4' => array( 'measurement_id' => 'G-1' ) ) );
+		wpch_test_filter(
+			'wpch_click_ids',
+			static function ( array $ids ): array {
+				$ids['session_number'] = '99';
+				$ids['ip']             = '198.51.100.1';
+				return $ids;
+			}
+		);
+		$identity = Identity::capture();
+		$this->assertSame( '7', $identity['session_number'] );
+		$this->assertSame( '203.0.113.9', $identity['ip'] );
 	}
 
 	public function testPostedFbclidBuildsFbc(): void {
@@ -116,7 +151,7 @@ final class ClickIdCaptureTest extends TestCase {
 
 	public function testMalformedClickIdsAreDropped(): void {
 		$_GET['gclid']   = 'bad value;<x>';
-		$_POST['ttclid'] = str_repeat( 'a', 300 );
+		$_POST['ttclid'] = str_repeat( 'a', 501 );
 		$identity        = Identity::capture();
 		$this->assertArrayNotHasKey( 'gclid', $identity );
 		$this->assertArrayNotHasKey( 'ttclid', $identity );

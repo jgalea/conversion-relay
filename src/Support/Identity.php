@@ -10,6 +10,11 @@ namespace WPConversionHub\Support;
  */
 final class Identity {
 
+	private const CLICK_ID_KEYS = array( 'gclid', 'gbraid', 'wbraid', 'ttclid', 'ttp', 'fbp', 'fbc' );
+
+	// fbc, fbclid and ttclid values run longer than the other ids.
+	private const LONG_ID = 500;
+
 	/**
 	 * @return array<string,string>
 	 */
@@ -72,6 +77,9 @@ final class Identity {
 	}
 
 	/**
+	 * A click id in the current request (the landing URL, then a posted form
+	 * field) is the latest ad click, so it beats any stored cookie.
+	 *
 	 * @return array<string,string>
 	 */
 	private static function click_ids(): array {
@@ -81,40 +89,56 @@ final class Identity {
 		foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
 			$ids[ $key ] = self::first_valid(
 				self::query( $key ),
+				self::posted( $key ),
 				$remember ? self::cookie( 'wpch_' . $key ) : '',
-				'gclid' === $key ? self::gcl_aw() : '',
-				self::posted( $key )
+				'gclid' === $key ? self::gcl_aw() : ''
 			);
 		}
 
-		$ids['ttclid'] = self::first_valid(
+		$ids['ttclid'] = self::valid_for(
+			'ttclid',
 			self::query( 'ttclid' ),
-			$remember ? self::cookie( 'wpch_ttclid' ) : '',
-			self::posted( 'ttclid' )
+			self::posted( 'ttclid' ),
+			$remember ? self::cookie( 'wpch_ttclid' ) : ''
 		);
 		$ids['ttp']    = self::first_valid( self::cookie( '_ttp' ) );
 		$ids['fbp']    = self::first_valid( self::cookie( '_fbp' ) );
 
-		$ids['fbc'] = self::first_valid( $remember ? self::cookie( 'wpch_fbc' ) : '', self::cookie( '_fbc' ) );
-		if ( '' === $ids['fbc'] ) {
-			$fbclid = self::first_valid( self::query( 'fbclid' ), self::posted( 'fbclid' ) );
-			if ( '' !== $fbclid ) {
-				$ids['fbc'] = 'fb.1.' . (int) round( microtime( true ) * 1000 ) . '.' . $fbclid;
-			}
-		}
+		$fbclid     = self::valid_for( 'fbclid', self::query( 'fbclid' ), self::posted( 'fbclid' ) );
+		$ids['fbc'] = '' !== $fbclid
+			? self::valid_for( 'fbc', 'fb.1.' . (int) round( microtime( true ) * 1000 ) . '.' . $fbclid )
+			: self::valid_for( 'fbc', $remember ? self::cookie( 'wpch_fbc' ) : '', self::cookie( '_fbc' ) );
 
-		$filtered = apply_filters( 'wpch_click_ids', array_filter( $ids, static fn( string $v ): bool => '' !== $v ) );
+		$ids      = array_filter( $ids, static fn( string $v ): bool => '' !== $v );
+		$filtered = apply_filters( 'wpch_click_ids', $ids );
 		if ( ! is_array( $filtered ) ) {
-			return array_filter( $ids, static fn( string $v ): bool => '' !== $v );
+			return $ids;
 		}
 
 		$out = array();
-		foreach ( $filtered as $key => $value ) {
-			if ( is_string( $key ) && is_scalar( $value ) && '' !== self::first_valid( (string) $value ) ) {
-				$out[ $key ] = self::first_valid( (string) $value );
+		foreach ( self::CLICK_ID_KEYS as $key ) {
+			$value = isset( $filtered[ $key ] ) && is_scalar( $filtered[ $key ] ) ? self::valid_for( $key, (string) $filtered[ $key ] ) : '';
+			if ( '' !== $value ) {
+				$out[ $key ] = $value;
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * The first candidate that is a valid value for this click id key.
+	 */
+	private static function valid_for( string $key, string ...$candidates ): string {
+		foreach ( $candidates as $candidate ) {
+			if ( strlen( $candidate ) > ( in_array( $key, array( 'fbc', 'fbclid', 'ttclid' ), true ) ? self::LONG_ID : 255 ) ) {
+				continue;
+			}
+			$pattern = 'fbc' === $key ? '/^fb\.\d+\.\d+\.[A-Za-z0-9._\-]+$/' : '/^[A-Za-z0-9._\-]+$/';
+			if ( 1 === preg_match( $pattern, $candidate ) ) {
+				return $candidate;
+			}
+		}
+		return '';
 	}
 
 	private static function remember(): bool {
