@@ -213,17 +213,20 @@ event in the browser:
 == Changelog ==
 
 = 0.3.3 =
-* Browser pixels for conversions that finish on a later page follow each destination's event list and the visitor's consent, and fire once per destination.
-* Queued events are checked against your current destination settings before they're sent. Turning a destination off or removing an event also applies to events already in the queue, and they show as Skipped in the event log.
-* Delivery status is clearer: a delivery that can't be scheduled shows as Failed and can be re-queued, and events refused by TikTok or Pinterest, or flagged by GA4 debug validation, show as Gave up with the platform's reason.
+* New Browser copy setting for each destination: Server copy only, Conversion Relay's pixel with a matching event ID so the platform counts the conversion once, or the event ID passed to your site's own tag. With your own tag, Conversion Relay's pixel stays off for that platform, and your code reads conversions from `wpch.events` and the `wpch:conversion` browser event once the visitor allows marketing.
+* A conversion reaches every ad platform it's meant for when one platform uses your site's own tag and another uses Conversion Relay's pixel.
+* With the browser copy set to Server copy only, no browser pixel loads for that platform. TikTok sends from the server only unless you choose Conversion Relay's pixel, which fires with the same event ID as the server event.
+* Browser pixels for conversions that finish on a later page follow each destination's event list and the visitor's consent, and fire once per destination. An order that's updated again, for example marked completed after payment, doesn't fire the browser pixel a second time.
+* Queued events are checked against your current destination settings before they're sent, and show as Skipped in the event log when a destination was turned off or an event removed. Skipped deliveries can be re-queued from the event log once the destination's settings are fixed.
+* Delivery status is clearer: a delivery that can't be scheduled shows as Failed and can be re-queued, and events refused by TikTok or Pinterest, or flagged by GA4 debug validation, show as Gave up with the platform's reason. Deliveries move to WP-Cron when Action Scheduler can't take them.
 * GA4 refunds from WooCommerce and Easy Digital Downloads carry the original order number, so GA4 matches full and partial refunds to the purchase.
 * WooCommerce counts every add-to-cart, including adding the same product again.
-* New Browser copy setting for each destination: server only, the Relay pixel with a matching event ID so the platform counts the conversion once, or the event ID passed to your own tag code. Your own tags can read conversions from `wpch.events` and the `wpch:conversion` browser event.
-* TikTok Ads can fire its browser pixel with the same event ID as the server event.
-* Contact Form 7 conversions use one event ID in the browser and on the server, and fire as soon as the form is sent. Order event IDs are unique to each site, so they can't be worked out from an order number.
-* New Remember ad click IDs setting for Google, Meta and TikTok, stored after marketing consent. It's on for new installs and off for existing sites until you turn it on. Click IDs are read from the landing URL, ad platform cookies and form fields, and TikTok receives ttclid and ttp.
-* The Destinations tab lists tags already on your site, with a Rescan button, and warns when a destination's tag is already on the page. Relay leaves an existing Meta pixel, Google tag or Google Tag Manager setup in place.
+* Contact Form 7 conversions use one event ID in the browser and on the server, and fire as soon as the form is sent. Each form on a page keeps its own event ID, and each submission is counted once. Order event IDs are unique to each site, so they can't be worked out from an order number.
+* New Remember ad click IDs setting for Google, Meta and TikTok, stored after marketing consent. It's on for new installs and off for existing sites until you turn it on. Click IDs from the landing page wait until the visitor answers your consent banner, even on a later page, a click ID from the current visit takes priority over an older one, and TikTok receives ttclid and ttp.
+* Stored ad click IDs are removed as soon as a visitor withdraws marketing consent.
+* The Destinations tab lists tags already on your site, with a Rescan button, and warns when a destination's tag is already on the page. Conversion Relay leaves an existing Meta pixel, Google tag or Google Tag Manager setup in place and matches tag IDs exactly. The tag scan only reads pages on your own site, including after redirects, and keeps your last results when it can't reach a page.
 * New installs send form submissions to GA4 as generate_lead, in the browser and from the server. Existing sites keep their current event name and see a notice about the option.
+* Destination settings fit on phone screens.
 
 = 0.3.2 =
 * Begin checkout is now reported once per real visitor checkout session instead of on every page load. Bots, crawlers, HEAD requests and empty carts are ignored, and the same visitor isn't counted again for 30 minutes. Applies to Easy Digital Downloads and WooCommerce.
