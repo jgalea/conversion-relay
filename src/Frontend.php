@@ -8,6 +8,8 @@ use WPConversionHub\Destinations\DestinationInterface;
 use WPConversionHub\Hub\ClientQueue;
 use WPConversionHub\Hub\Dispatcher;
 use WPConversionHub\Hub\RateLimit;
+use WPConversionHub\Sources\AbstractSource;
+use WPConversionHub\Support\EventIdField;
 use WPConversionHub\Support\Registry;
 use WPConversionHub\Support\Settings;
 
@@ -27,6 +29,8 @@ final class Frontend {
 	}
 
 	public function hooks(): void {
+		Settings::migrate_click_ids();
+
 		add_action( 'template_redirect', array( $this, 'keep_out_of_page_cache' ), 0 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue' ), 20 );
 		add_action( 'wp_head', array( $this, 'print_consent_default' ), 1 );
@@ -89,10 +93,12 @@ final class Frontend {
 	public function print_data(): void {
 		$configs = array();
 		$rules   = array();
+		$server  = false;
 		foreach ( $this->registry->destinations() as $destination ) {
 			if ( ! Settings::dest_enabled( $destination->id() ) || ! $destination->is_configured() ) {
 				continue;
 			}
+			$server = $server || in_array( DestinationInterface::TRANSPORT_SERVER, $destination->transports(), true );
 			if ( ! in_array( DestinationInterface::TRANSPORT_CLIENT, $destination->transports(), true ) ) {
 				continue;
 			}
@@ -100,10 +106,12 @@ final class Frontend {
 			$rules[ $destination->id() ]   = array(
 				'category' => $destination->consent_category(),
 				'events'   => Settings::dest_events( $destination->id() ),
+				'browser'  => Dispatcher::browser_mode( $destination ),
 			);
 		}
 
-		$forms = array();
+		$forms         = array();
+		$eid_selectors = array();
 		foreach ( $this->registry->sources() as $source ) {
 			if ( ! Settings::source_enabled( $source->id() ) || ! $source->is_available() ) {
 				continue;
@@ -111,14 +119,21 @@ final class Frontend {
 			foreach ( $source->client_selectors() as $selector ) {
 				$forms[] = $selector;
 			}
+			if ( $source instanceof AbstractSource ) {
+				foreach ( $source->eid_selectors() as $selector ) {
+					$eid_selectors[] = $selector;
+				}
+			}
 		}
-		$forms = array_values( array_unique( $forms ) );
+		$forms         = array_values( array_unique( $forms ) );
+		$eid_selectors = array_values( array_unique( $eid_selectors ) );
 
-		$media = Settings::source_enabled( 'media' );
+		$media     = Settings::source_enabled( 'media' );
+		$click_ids = Settings::remember_click_ids();
 
 		$events = ClientQueue::flush();
 
-		if ( empty( $configs ) && empty( $events ) && empty( $forms ) && ! $media ) {
+		if ( empty( $configs ) && empty( $events ) && empty( $forms ) && empty( $eid_selectors ) && ! $media && ! ( $click_ids && $server ) ) {
 			return;
 		}
 
@@ -140,6 +155,10 @@ final class Frontend {
 			'events'       => array_values( $events ),
 			'forms'        => $forms,
 			'media'        => $media,
+			'eidSelectors' => $eid_selectors,
+			'debug'        => current_user_can( 'manage_options' ),
+			'clickIds'     => $click_ids,
+			'detected'     => get_option( 'wpch_detected_tags', array() ),
 		);
 
 		wp_print_inline_script_tag(
@@ -218,18 +237,21 @@ final class Frontend {
 		}
 		$meta = map_deep( $meta, 'sanitize_text_field' );
 
-		$this->dispatcher->dispatch(
-			\WPConversionHub\Event\NormalizedEvent::create(
-				array(
-					'type'   => $type,
-					'source' => 'client',
-					'origin' => 'client',
-					'value'  => $value,
-					'meta'   => $meta,
-					'url'    => esc_url_raw( (string) $request->get_param( 'url' ) ),
-				)
-			)
+		$args = array(
+			'type'   => $type,
+			'source' => 'client',
+			'origin' => 'client',
+			'value'  => $value,
+			'meta'   => $meta,
+			'url'    => esc_url_raw( (string) $request->get_param( 'url' ) ),
 		);
+
+		$event_id = $request->get_param( 'event_id' );
+		if ( EventIdField::is_valid( $event_id ) ) {
+			$args['event_id'] = $event_id;
+		}
+
+		$this->dispatcher->dispatch( \WPConversionHub\Event\NormalizedEvent::create( $args ) );
 
 		return new \WP_REST_Response( array( 'ok' => true ), 200 );
 	}

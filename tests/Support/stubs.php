@@ -151,3 +151,35 @@ function wcs_get_subscriptions_for_order( $order, $args = array() ) {
 		},
 	) : array();
 }
+
+if ( ! function_exists( 'current_user_can' ) ) {
+	function current_user_can( $cap, ...$args ) {
+		return ! empty( $GLOBALS['wpch_test_caps'][ $cap ] );
+	}
+}
+if ( ! function_exists( 'wp_print_inline_script_tag' ) ) {
+	function wp_print_inline_script_tag( $js, $attributes = array() ) {
+		$GLOBALS['wpch_test_inline_scripts'][] = $js;
+	}
+}
+if ( ! function_exists( 'rest_url' ) ) {
+	function rest_url( $path = '' ) {
+		return 'https://example.test/wp-json/' . $path;
+	}
+}
+if ( ! function_exists( 'wp_create_nonce' ) ) {
+	function wp_create_nonce( $action = -1 ) {
+		return 'nonce';
+	}
+}
+if ( ! class_exists( 'WP_REST_Response' ) ) {
+	class WP_REST_Response {
+		public $data;
+		public $status;
+		public function __construct( $data = null, $status = 200 ) {
+			$this->data   = $data;
+			$this->status = $status;
+		}
+		public function header( $key, $value ) {}
+	}
+}
