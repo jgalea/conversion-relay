@@ -194,8 +194,13 @@ copies as one conversion. For a Meta lead from a form:
 Every conversion is also listed in `wpch.events` and fires a `wpch:conversion`
 event in the browser:
 
+    var metaNames = {purchase: 'Purchase', form_submission: 'Lead'};
     document.addEventListener('wpch:conversion', function (e) {
-        fbq('track', 'Purchase', {value: e.detail.value, currency: e.detail.currency}, {eventID: e.detail.event_id});
+        var name = metaNames[e.detail.type];
+        if (!name) {
+            return;
+        }
+        fbq('track', name, {value: e.detail.value, currency: e.detail.currency}, {eventID: e.detail.event_id});
     });
 
 == Screenshots ==
