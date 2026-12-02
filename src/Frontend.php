@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace WPConversionHub;
 
 use WPConversionHub\Destinations\DestinationInterface;
+use WPConversionHub\Destinations\Ga4;
 use WPConversionHub\Hub\ClientQueue;
 use WPConversionHub\Hub\Dispatcher;
 use WPConversionHub\Hub\RateLimit;
@@ -158,6 +159,9 @@ final class Frontend {
 			'debug'        => $debug,
 			'clickIds'     => $click_ids,
 		);
+		if ( isset( $configs['ga4'] ) ) {
+			$data['ga4LeadEvent'] = Ga4::lead_event();
+		}
 		if ( $debug ) {
 			$data['detected'] = get_option( 'wpch_detected_tags', array() );
 		}

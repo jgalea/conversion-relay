@@ -273,7 +273,11 @@
 			if ( ev.currency ) params.currency = ev.currency;
 			if ( ev.type === 'purchase' && ( ev.entity_id || ev.event_id ) ) params.transaction_id = ev.entity_id || ev.event_id;
 			if ( ev.items && ev.items.length ) params.items = ev.items;
-			window.gtag( 'event', EVENT_NAMES.ga4[ ev.type ] || ev.type, params );
+			var name = EVENT_NAMES.ga4[ ev.type ] || ev.type;
+			if ( ev.type === 'form_submission' && data.ga4LeadEvent === 'form_submission' ) {
+				name = 'form_submission';
+			}
+			window.gtag( 'event', name, params );
 		},
 		google_ads: function ( cfg, ev ) {
 			ensureGtag( cfg.conversion_id );

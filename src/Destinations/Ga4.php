@@ -134,6 +134,10 @@ final class Ga4 extends AbstractDestination {
 		);
 	}
 
+	public static function lead_event(): string {
+		return 'form_submission' === get_option( self::LEAD_EVENT_OPTION ) ? 'form_submission' : 'generate_lead';
+	}
+
 	private function map_event_name( string $type ): string {
 		$map = array(
 			EventType::PURCHASE       => 'purchase',
@@ -147,7 +151,7 @@ final class Ga4 extends AbstractDestination {
 			EventType::FILE_DOWNLOAD  => 'file_download',
 		);
 		if ( EventType::FORM_SUBMISSION === $type ) {
-			return 'form_submission' === get_option( self::LEAD_EVENT_OPTION ) ? 'form_submission' : 'generate_lead';
+			return self::lead_event();
 		}
 		return $map[ $type ] ?? sanitize_key( $type );
 	}

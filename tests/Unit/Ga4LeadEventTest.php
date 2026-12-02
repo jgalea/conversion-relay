@@ -6,7 +6,9 @@ namespace WPConversionHub\Tests\Unit;
 
 use WPConversionHub\Destinations\Ga4;
 use WPConversionHub\Event\NormalizedEvent;
+use WPConversionHub\Frontend;
 use WPConversionHub\Plugin;
+use WPConversionHub\Support\Registry;
 use WPConversionHub\Support\Settings;
 
 final class Ga4LeadEventTest extends TestCase {
@@ -65,5 +67,25 @@ final class Ga4LeadEventTest extends TestCase {
 		Plugin::migrate_ga4_lead_event();
 		$params = $this->sentEvent( 'purchase', array( 'entity_id' => '42', 'event_id' => 'evt-9' ) )['params'];
 		$this->assertSame( '42', $params['transaction_id'] );
+	}
+
+	/**
+	 * @return array<string,mixed>
+	 */
+	private function browserData(): array {
+		$registry = new Registry();
+		$registry->add_destination( new Ga4() );
+		$this->configure( array( 'ga4' => array( 'enabled' => true, 'measurement_id' => 'G-1' ) ) );
+		$GLOBALS['wpch_test_inline_scripts'] = array();
+		( new Frontend( $registry, $this->dispatcher ) )->print_data();
+		return json_decode( substr( $GLOBALS['wpch_test_inline_scripts'][0], strlen( 'window.wpchData = ' ), -1 ), true );
+	}
+
+	public function testBrowserGetsTheSameLeadNameAsTheServer(): void {
+		update_option( Ga4::LEAD_EVENT_OPTION, 'form_submission' );
+		$this->assertSame( 'form_submission', $this->browserData()['ga4LeadEvent'] );
+
+		update_option( Ga4::LEAD_EVENT_OPTION, 'generate_lead' );
+		$this->assertSame( 'generate_lead', $this->browserData()['ga4LeadEvent'] );
 	}
 }

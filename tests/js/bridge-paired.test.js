@@ -241,6 +241,29 @@ test( 'GA4 purchases use the order id as transaction_id', () => {
 	assert.strictEqual( ev[ 2 ].transaction_id, '1001' );
 } );
 
+function ga4LeadName( extra ) {
+	const calls = [];
+	run(
+		Object.assign(
+			{
+				destinations: { ga4: { measurement_id: 'G-TEST1' } },
+				rules: { ga4: { category: 'analytics', events: null } },
+				events: [ { event: { event_id: 'f-1', type: 'form_submission' }, destinations: [ 'ga4' ] } ]
+			},
+			extra
+		),
+		{ window: { gtag: function () { calls.push( Array.prototype.slice.call( arguments ) ); }, dataLayer: [] } }
+	);
+	return calls.find( ( c ) => c[ 0 ] === 'event' )[ 1 ];
+}
+
+test( 'GA4 form submissions use the lead event name the server uses', () => {
+	assert.strictEqual( ga4LeadName( { ga4LeadEvent: 'form_submission' } ), 'form_submission' );
+	assert.strictEqual( ga4LeadName( { ga4LeadEvent: 'generate_lead' } ), 'generate_lead' );
+	assert.strictEqual( ga4LeadName( {} ), 'generate_lead' );
+	assert.strictEqual( ga4LeadName( { ga4LeadEvent: 'purchase' } ), 'generate_lead', 'only the two lead names are accepted' );
+} );
+
 test( 'TikTok loads the pixel and passes event_id', () => {
 	const env = run( {
 		destinations: { tiktok: { pixel_code: 'CABC123' } },
