@@ -7,7 +7,7 @@ namespace WPConversionHub\Destinations;
 use WPConversionHub\Event\EventType;
 use WPConversionHub\Event\NormalizedEvent;
 
-/** Sends server-side Events API events to TikTok Ads. */
+/** Sends TikTok pixel events from the browser and Events API events from the server. */
 final class TikTok extends AbstractDestination {
 
 	public function id(): string {
@@ -19,7 +19,7 @@ final class TikTok extends AbstractDestination {
 	}
 
 	public function transports(): array {
-		return array( self::TRANSPORT_SERVER );
+		return array( self::TRANSPORT_CLIENT, self::TRANSPORT_SERVER );
 	}
 
 	public function consent_category(): string {
@@ -62,7 +62,7 @@ final class TikTok extends AbstractDestination {
 	}
 
 	public function client_config(): array {
-		return array();
+		return array( 'pixel_code' => $this->get( 'pixel_code' ) );
 	}
 
 	public function send_server( NormalizedEvent $event ): DeliveryResult {
