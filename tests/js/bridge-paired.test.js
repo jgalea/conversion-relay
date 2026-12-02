@@ -32,7 +32,7 @@ function makeForm( cls ) {
 			return m ? children.find( ( c ) => c.name === m[ 1 ] ) || null : null;
 		},
 		closest( sel ) {
-			return sel === '.' + cls ? form : null;
+			return sel === '.' + cls || sel === 'form' ? form : null;
 		}
 	};
 	return form;
@@ -64,6 +64,9 @@ function run( data, opts = {} ) {
 			return tag === 'input' ? makeInput() : { tagName: tag.toUpperCase() };
 		},
 		querySelectorAll( sel ) {
+			if ( opts.invalid && opts.invalid.indexOf( sel ) !== -1 ) {
+				throw new SyntaxError( sel );
+			}
 			return ( opts.nodes && opts.nodes[ sel ] ) || [];
 		},
 		addEventListener( type, fn ) {
@@ -561,6 +564,88 @@ test( 'a Meta init that throws is tried again on the next event', () => {
 	env.window.wpch.track( 'purchase', { server: false } );
 	assert.strictEqual( inits, 2 );
 	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'track' ).length, 1 );
+} );
+
+function el( tag, cls, parent ) {
+	const node = {
+		tagName: tag.toUpperCase(),
+		cls,
+		parent: parent || null,
+		children: [],
+		matches( sel ) {
+			if ( ! /^(form|\.[\w-]+)$/.test( sel ) ) {
+				throw new SyntaxError( sel );
+			}
+			return 'form' === sel ? 'FORM' === this.tagName : '.' + this.cls === sel;
+		},
+		closest( sel ) {
+			for ( let n = this; n; n = n.parent ) {
+				if ( n.matches( sel ) ) {
+					return n;
+				}
+			}
+			return null;
+		},
+		querySelectorAll( sel ) {
+			const out = [];
+			const walk = ( n ) => n.children.forEach( ( c ) => {
+				if ( c.matches && c.matches( sel ) ) {
+					out.push( c );
+				}
+				if ( c.children ) {
+					walk( c );
+				}
+			} );
+			walk( this );
+			return out;
+		},
+		querySelector( sel ) {
+			const m = sel.match( /name="([^"]+)"/ );
+			if ( m ) {
+				return this.children.find( ( c ) => c.name === m[ 1 ] ) || null;
+			}
+			return this.querySelectorAll( sel )[ 0 ] || null;
+		},
+		appendChild( c ) {
+			c.parent = this;
+			this.children.push( c );
+		}
+	};
+	if ( parent ) {
+		parent.children.push( node );
+	}
+	return node;
+}
+const eidOf = ( form ) => ( form.children.find( ( c ) => c.name === '_wpch_eid' ) || {} ).value;
+
+test( 'each form inside a shared wrapper gets and keeps its own event id', () => {
+	const wrap = el( 'div', 'wrap' );
+	const a = el( 'form', 'a', wrap );
+	const b = el( 'form', 'b', wrap );
+	const env = run( { destinations: {}, events: [], eidSelectors: [ '.wrap' ] }, { nodes: { '.wrap': [ wrap ] } } );
+	assert.match( eidOf( a ), HEX24 );
+	assert.match( eidOf( b ), HEX24 );
+	assert.notStrictEqual( eidOf( a ), eidOf( b ) );
+
+	const late = el( 'form', 'c', wrap );
+	env.listeners.submit.forEach( ( fn ) => fn( { target: late } ) );
+	assert.match( eidOf( late ), HEX24, 'the submitted form is stamped, not the first in the wrapper' );
+} );
+
+test( 'an invalid event id selector is ignored', () => {
+	const wrap = el( 'div', 'wrap' );
+	const form = el( 'form', 'f', wrap );
+	const env = run( { destinations: {}, events: [], eidSelectors: [ '[[bad', '.wrap' ] }, { nodes: { '.wrap': [ wrap ] }, invalid: [ '[[bad' ] } );
+	assert.match( eidOf( form ), HEX24 );
+	assert.strictEqual( typeof env.window.wpch.track, 'function' );
+} );
+
+test( 'a CF7 response without an events list still rotates the form id', () => {
+	const form = makeForm( 'wpcf7-form' );
+	const env = run( { destinations: {}, events: [], eidSelectors: [ '.wpcf7-form' ] }, { nodes: { '.wpcf7-form': [ form ] } } );
+	const before = env.window.wpch.eventId( form );
+	env.document.dispatchEvent( { type: 'wpcf7mailsent', target: form, detail: { apiResponse: { wpch: { events: { 0: 'x' } } } } } );
+	assert.notStrictEqual( env.window.wpch.eventId( form ), before );
 } );
 
 let failed = 0;

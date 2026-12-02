@@ -597,24 +597,42 @@
 		}
 	}
 
+	function closest( node, selector ) {
+		try {
+			return node && node.closest ? node.closest( selector ) : null;
+		} catch ( e ) {
+			return null;
+		}
+	}
+
+	function queryAll( root, selector ) {
+		try {
+			return root && root.querySelectorAll ? root.querySelectorAll( selector ) : [];
+		} catch ( e ) {
+			return [];
+		}
+	}
+
+	// The <form> the node belongs to, when it sits inside one of the selectors.
 	function eidForm( node ) {
+		var form = closest( node, 'form' );
 		var sels = data.eidSelectors || [];
-		for ( var i = 0; i < sels.length; i++ ) {
-			var form = node && node.closest ? node.closest( sels[ i ] ) : null;
-			if ( form ) {
-				return form.tagName && form.tagName.toLowerCase() !== 'form' && form.querySelector ? form.querySelector( 'form' ) : form;
+		for ( var i = 0; form && i < sels.length; i++ ) {
+			if ( closest( form, sels[ i ] ) ) {
+				return form;
 			}
 		}
 		return null;
 	}
 
-	if ( ( data.eidSelectors || [] ).length && document.querySelectorAll ) {
+	if ( Array.isArray( data.eidSelectors ) && data.eidSelectors.length && document.querySelectorAll ) {
 		data.eidSelectors.forEach( function ( selector ) {
-			var nodes = document.querySelectorAll( selector );
+			var nodes = queryAll( document, selector );
 			for ( var i = 0; i < nodes.length; i++ ) {
-				var form = eidForm( nodes[ i ] );
-				if ( form ) {
-					window.wpch.eventId( form );
+				var own = closest( nodes[ i ], 'form' );
+				var forms = own ? [ own ] : queryAll( nodes[ i ], 'form' );
+				for ( var j = 0; j < forms.length; j++ ) {
+					window.wpch.eventId( forms[ j ] );
 				}
 			}
 		} );
@@ -632,13 +650,17 @@
 	document.addEventListener( 'wpcf7mailsent', function ( e ) {
 		var detail = e.detail || {};
 		var api = detail.apiResponse || {};
-		( ( api.wpch && api.wpch.events ) || [] ).forEach( handleEntry );
-
-		var target = e.target;
-		var form = target && target.tagName && target.tagName.toLowerCase() === 'form' ? target : ( target && target.querySelector ? target.querySelector( 'form' ) : null );
-		var field = form && form.querySelector ? form.querySelector( 'input[name="' + EID_FIELD + '"]' ) : null;
-		if ( field ) {
-			setFieldId( field, mintId() );
+		try {
+			if ( api.wpch && Array.isArray( api.wpch.events ) ) {
+				api.wpch.events.forEach( handleEntry );
+			}
+		} finally {
+			var target = e.target;
+			var form = target && target.tagName && target.tagName.toLowerCase() === 'form' ? target : ( target && target.querySelector ? target.querySelector( 'form' ) : null );
+			var field = form && form.querySelector ? form.querySelector( 'input[name="' + EID_FIELD + '"]' ) : null;
+			if ( field ) {
+				setFieldId( field, mintId() );
+			}
 		}
 	} );
 
