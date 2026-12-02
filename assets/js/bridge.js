@@ -749,8 +749,20 @@
 		}
 	}
 
+	function forgetClickIds() {
+		Object.keys( CLICK_IDS ).concat( [ 'fbc' ] ).forEach( function ( key ) {
+			if ( hasCookie( 'wpch_' + key ) ) {
+				setCookie( 'wpch_' + key, '', 0 );
+			}
+		} );
+	}
+
 	rememberClickIds();
 	document.addEventListener( 'wp_listen_for_consent_change', function ( e ) {
+		if ( e.detail && e.detail.marketing && e.detail.marketing !== 'allow' ) {
+			forgetClickIds();
+			return;
+		}
 		rememberClickIds( e.detail );
 	} );
 

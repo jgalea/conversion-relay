@@ -377,6 +377,25 @@ test( 'wpch_fbc is skipped when Meta already set _fbc', () => {
 	assert.strictEqual( env.cookies.wpch_gclid, 'g-123' );
 } );
 
+test( 'withdrawing marketing consent expires the stored click ids', () => {
+	const env = run( clickData(), {
+		cookies: { wpch_gclid: 'g-old', wpch_fbc: 'fb.1.1.x', wpch_ttclid: 'tt-old', other: 'keep' },
+		window: { wp_has_consent: () => true }
+	} );
+	env.document.dispatchEvent( { type: 'wp_listen_for_consent_change', detail: { marketing: 'deny' } } );
+	[ 'wpch_gclid', 'wpch_fbc', 'wpch_ttclid' ].forEach( ( name ) => {
+		const write = env.cookieWrites.find( ( c ) => c.indexOf( name + '=;' ) === 0 );
+		assert.ok( write, name + ' expired' );
+		assert.ok( write.indexOf( 'max-age=0' ) !== -1 && write.indexOf( 'path=/' ) !== -1, name + ' expired on the path it was set' );
+	} );
+	assert.ok( ! env.cookieWrites.some( ( c ) => c.indexOf( 'wpch_gbraid=' ) === 0 ), 'absent cookies are left alone' );
+	assert.strictEqual( env.cookies.other, 'keep' );
+
+	const before = env.cookieWrites.length;
+	env.document.dispatchEvent( { type: 'wp_listen_for_consent_change', detail: { statistics: 'deny' } } );
+	assert.strictEqual( env.cookieWrites.length, before, 'a change to another category leaves them' );
+} );
+
 test( 'does not init a Meta pixel the site already set up', () => {
 	const fbq = fbqRecorder( [ [ 'init', '555' ] ] );
 	const env = run(
