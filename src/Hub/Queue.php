@@ -17,25 +17,33 @@ final class Queue {
 
 	/**
 	 * @param array<string,mixed> $event
+	 * @return bool Whether the delivery was scheduled.
 	 */
-	public static function enqueue( array $event, string $destination, int $delay = 0 ): void {
+	public static function enqueue( array $event, string $destination, int $delay = 0 ): bool {
 		$args = array(
 			'event'       => $event,
 			'destination' => $destination,
 		);
 
-		if ( function_exists( 'as_enqueue_async_action' ) && 0 === $delay ) {
-			as_enqueue_async_action( self::HOOK, array( $args ), 'wpch' );
-			return;
+		// Action Scheduler returns 0 when it can't store the action, for example
+		// when called before it has initialised, and throws on a database error.
+		try {
+			if ( function_exists( 'as_enqueue_async_action' ) && 0 === $delay ) {
+				return 0 !== (int) as_enqueue_async_action( self::HOOK, array( $args ), 'wpch' );
+			}
+
+			if ( function_exists( 'as_schedule_single_action' ) ) {
+				return 0 !== (int) as_schedule_single_action( time() + $delay, self::HOOK, array( $args ), 'wpch' );
+			}
+		} catch ( \Throwable $e ) {
+			return false;
 		}
 
-		if ( function_exists( 'as_schedule_single_action' ) ) {
-			as_schedule_single_action( time() + $delay, self::HOOK, array( $args ), 'wpch' );
-			return;
+		if ( true !== wp_schedule_single_event( time() + max( 1, $delay ), self::HOOK, array( $args ) ) ) {
+			return false;
 		}
-
-		wp_schedule_single_event( time() + max( 1, $delay ), self::HOOK, array( $args ) );
 		spawn_cron();
+		return true;
 	}
 
 	/**
@@ -53,10 +61,17 @@ final class Queue {
 				continue;
 			}
 			EventLog::reset_for_retry( (string) $row['event_id'], (string) $row['destination'] );
-			self::enqueue( $payload, (string) $row['destination'] );
+			if ( ! self::enqueue( $payload, (string) $row['destination'] ) ) {
+				EventLog::mark_unscheduled( (string) $row['event_id'], (string) $row['destination'], self::unscheduled_message() );
+				continue;
+			}
 			++$queued;
 		}
 		return $queued;
+	}
+
+	public static function unscheduled_message(): string {
+		return __( 'Could not schedule the delivery. Re-queue it from the event log.', 'conversion-relay' );
 	}
 
 	public static function backoff_delay( int $attempts ): int {

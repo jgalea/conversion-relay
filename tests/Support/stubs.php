@@ -81,6 +81,9 @@ function wp_remote_retrieve_body( $r ) {
 	return $r['body'];
 }
 function wp_schedule_single_event( $time, $hook, $args = array() ) {
+	if ( ! empty( $GLOBALS['wpch_test_schedule_fails'] ) ) {
+		return false;
+	}
 	$GLOBALS['wpch_test_scheduled'][] = array(
 		'hook' => $hook,
 		'args' => $args,

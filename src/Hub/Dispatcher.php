@@ -99,7 +99,9 @@ final class Dispatcher {
 
 		if ( $recorded ) {
 			IdentityStore::put( $event->event_id, $event->identity );
-			Queue::enqueue( self::queue_payload( $event ), $destination->id() );
+			if ( ! Queue::enqueue( self::queue_payload( $event ), $destination->id() ) ) {
+				EventLog::mark_unscheduled( $event->event_id, $destination->id(), Queue::unscheduled_message() );
+			}
 		}
 	}
 

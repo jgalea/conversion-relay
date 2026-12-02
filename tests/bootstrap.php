@@ -58,6 +58,7 @@ function wpch_test_reset(): void { // phpcs:ignore
 	$GLOBALS['wpch_test_transients'] = array();
 	$GLOBALS['wpch_test_http']       = array();
 	$GLOBALS['wpch_test_http_code']  = 200;
+	$GLOBALS['wpch_test_schedule_fails'] = false;
 	$GLOBALS['wpch_test_scheduled']  = array();
 	$GLOBALS['wpch_test_orders']     = array();
 	$GLOBALS['wpch_test_orders_by_email'] = array();
