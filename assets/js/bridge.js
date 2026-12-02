@@ -757,16 +757,25 @@
 	// that have no reliable server hook. Fires form_submission to client
 	// destinations only (server destinations receive server-sourced events).
 	// A destination in relay mode also takes these from the server, matched by event id.
-	var relayed = Object.keys( data.rules || {} ).some( function ( id ) {
+	var relayIds = Object.keys( data.rules || {} ).filter( function ( id ) {
 		return data.rules[ id ] && data.rules[ id ].browser === 'relay';
 	} );
-	( data.forms || [] ).forEach( function ( selector ) {
+	var formSelectors = Array.isArray( data.forms ) ? data.forms : [];
+	if ( formSelectors.length ) {
 		document.addEventListener( 'submit', function ( e ) {
-			if ( e.target && e.target.closest && e.target.closest( selector ) ) {
-				window.wpch.track( 'form_submission', { server: relayed } );
+			var matched = formSelectors.some( function ( selector ) {
+				return !! closest( e.target, selector );
+			} );
+			if ( ! matched ) {
+				return;
 			}
+			window.wpch.track( 'form_submission', {
+				server: relayIds.some( function ( id ) {
+					return permitted( id, 'form_submission' );
+				} )
+			} );
 		}, true );
-	} );
+	}
 
 	// Ad click ids from the landing URL, kept in first-party cookies so a
 	// conversion later in the visit can still be matched to the ad. Only with

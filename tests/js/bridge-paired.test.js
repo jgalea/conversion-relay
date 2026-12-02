@@ -100,7 +100,7 @@ function run( data, opts = {} ) {
 		document,
 		navigator: {},
 		location: { href: 'https://example.com/', search: opts.search || '', protocol: 'https:' },
-		fetch: () => ( { then: () => ( { catch() {} } ) } ),
+		fetch: opts.fetch || ( () => ( { then: () => ( { catch() {} } ) } ) ),
 		URLSearchParams,
 		Uint8Array,
 		Date,
@@ -646,6 +646,45 @@ test( 'a CF7 response without an events list still rotates the form id', () => {
 	const before = env.window.wpch.eventId( form );
 	env.document.dispatchEvent( { type: 'wpcf7mailsent', target: form, detail: { apiResponse: { wpch: { events: { 0: 'x' } } } } } );
 	assert.notStrictEqual( env.window.wpch.eventId( form ), before );
+} );
+
+test( 'a form matched by two selectors is tracked once', () => {
+	const fbq = fbqRecorder();
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null } },
+			events: [],
+			forms: [ 'form', '.wpcf7-form' ]
+		},
+		{ window: { fbq } }
+	);
+	const form = el( 'form', 'wpcf7-form' );
+	env.listeners.submit.forEach( ( fn ) => fn( { target: form } ) );
+	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'track' ).length, 1 );
+} );
+
+test( 'a relayed form submission posts no server copy without marketing consent', () => {
+	const posts = [];
+	const fetch = ( url, init ) => {
+		posts.push( init );
+		return { then: () => ( { catch() {} } ) };
+	};
+	const data = () => ( {
+		destinations: { meta: { pixel_id: '555' } },
+		rules: { meta: { category: 'advertising', events: null, browser: 'relay' } },
+		gate: { ads: false, analytics: true, dnt: false },
+		restUrl: 'https://example.com/wp-json/wpch/v1/event',
+		events: [],
+		forms: [ 'form' ]
+	} );
+	let env = run( data(), { fetch } );
+	env.listeners.submit.forEach( ( fn ) => fn( { target: el( 'form', 'x' ) } ) );
+	assert.strictEqual( posts.length, 0, 'nothing posted before consent' );
+
+	env = run( data(), { fetch, window: { wp_has_consent: ( c ) => 'marketing' === c } } );
+	env.listeners.submit.forEach( ( fn ) => fn( { target: el( 'form', 'x' ) } ) );
+	assert.strictEqual( posts.length, 1, 'posted once consent is given' );
 } );
 
 let failed = 0;
