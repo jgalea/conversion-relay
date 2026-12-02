@@ -24,11 +24,34 @@
 		}
 	}
 
-	function scriptOnPage( fragment ) {
+	function decode( value ) {
+		try {
+			return decodeURIComponent( value );
+		} catch ( e ) {
+			return value;
+		}
+	}
+
+	// A script whose path ends with path and, when id is given, whose id query
+	// value is exactly id (G-123 must not match a tag loaded for G-1234).
+	function scriptOnPage( path, id ) {
 		var scripts = document.querySelectorAll ? document.querySelectorAll( 'script[src]' ) : [];
 		for ( var i = 0; i < scripts.length; i++ ) {
-			if ( String( scripts[ i ].src || '' ).indexOf( fragment ) !== -1 ) {
+			var src = String( scripts[ i ].src || '' ).split( '#' )[ 0 ];
+			var q = src.indexOf( '?' );
+			var base = -1 === q ? src : src.slice( 0, q );
+			if ( base.slice( -path.length ) !== path ) {
+				continue;
+			}
+			if ( ! id ) {
 				return true;
+			}
+			var pairs = -1 === q ? [] : src.slice( q + 1 ).split( '&' );
+			for ( var j = 0; j < pairs.length; j++ ) {
+				var eq = pairs[ j ].indexOf( '=' );
+				if ( -1 !== eq && 'id' === pairs[ j ].slice( 0, eq ) && decode( pairs[ j ].slice( eq + 1 ) ) === id ) {
+					return true;
+				}
 			}
 		}
 		return false;
@@ -56,7 +79,6 @@
 			cb && cb();
 			return;
 		}
-		loaded[ src ] = true;
 		var s = document.createElement( 'script' );
 		s.async = true;
 		s.src = src;
@@ -64,6 +86,7 @@
 			cb && cb();
 		};
 		document.head.appendChild( s );
+		loaded[ src ] = true;
 	}
 
 	// Google Consent Mode v2 signals: the configured defaults, replaced by the
@@ -115,21 +138,31 @@
 			loaded.gtagJs = true;
 			window.gtag( 'js', new Date() );
 		}
-		if ( id && ! loaded[ 'gtag-config-' + id ] ) {
-			loaded[ 'gtag-config-' + id ] = true;
-			if ( gtagHasTag( id ) ) {
+		if ( ! id || loaded[ 'gtag-config-' + id ] ) {
+			return;
+		}
+		var library = scriptOnPage( '/gtag/js' );
+		var configured = gtagConfigured( id );
+		try {
+			if ( library && configured ) {
 				debugWarn( 'the Google tag ' + id + ' is already set up on this page, so it is not loaded again.' );
-				return;
-			}
-			loadScript( 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent( id ), function () {
+			} else if ( library ) {
+				// One gtag.js serves every tag id configured on the page.
 				window.gtag( 'config', id );
-			} );
+			} else {
+				loadScript( 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent( id ), configured ? null : function () {
+					window.gtag( 'config', id );
+				} );
+			}
+			loaded[ 'gtag-config-' + id ] = true;
+		} catch ( e ) {
+			/* the event still waits in the dataLayer; the next one tries again */
 		}
 	}
 
 	// A tag the site configured itself: gtag.js registers it in google_tag_manager
 	// once loaded, and before that it sits in the dataLayer as a config command.
-	function gtagHasTag( id ) {
+	function gtagConfigured( id ) {
 		if ( window.google_tag_manager && window.google_tag_manager[ id ] ) {
 			return true;
 		}
@@ -139,7 +172,7 @@
 				return true;
 			}
 		}
-		return scriptOnPage( 'gtag/js?id=' + id );
+		return false;
 	}
 
 	function fbqHasPixel( id ) {
@@ -357,12 +390,16 @@
 		gtm: function ( cfg, ev ) {
 			window.dataLayer = window.dataLayer || [];
 			if ( cfg.container_id && ! loaded[ 'gtm-' + cfg.container_id ] ) {
-				loaded[ 'gtm-' + cfg.container_id ] = true;
-				if ( ( window.google_tag_manager && window.google_tag_manager[ cfg.container_id ] ) || scriptOnPage( 'gtm.js?id=' + cfg.container_id ) ) {
-					debugWarn( 'the Google Tag Manager container ' + cfg.container_id + ' is already set up on this page, so it is not loaded again.' );
-				} else {
-					window.dataLayer.push( { 'gtm.start': new Date().getTime(), event: 'gtm.js' } );
-					loadScript( 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent( cfg.container_id ) );
+				try {
+					if ( ( window.google_tag_manager && window.google_tag_manager[ cfg.container_id ] ) || scriptOnPage( '/gtm.js', String( cfg.container_id ) ) ) {
+						debugWarn( 'the Google Tag Manager container ' + cfg.container_id + ' is already set up on this page, so it is not loaded again.' );
+					} else {
+						loadScript( 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent( cfg.container_id ) );
+						window.dataLayer.push( { 'gtm.start': new Date().getTime(), event: 'gtm.js' } );
+					}
+					loaded[ 'gtm-' + cfg.container_id ] = true;
+				} catch ( e ) {
+					/* the event still goes into the dataLayer; the next one tries again */
 				}
 			}
 			var payload = { event: 'wpch_' + ev.type, wpch_event_id: ev.event_id };

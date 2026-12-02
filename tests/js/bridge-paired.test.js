@@ -54,6 +54,9 @@ function run( data, opts = {} ) {
 	const document = {
 		head: {
 			appendChild( s ) {
+				if ( opts.appendFails && opts.appendFails-- > 0 ) {
+					throw new Error( 'blocked' );
+				}
 				scripts.push( s.src );
 			}
 		},
@@ -434,7 +437,10 @@ test( 'does not load a gtag or GTM container the site already set up', () => {
 			rules: { ga4: { category: 'analytics', events: null }, gtm: { category: 'analytics', events: null } },
 			events: [ { event: { event_id: 'g1', type: 'purchase' }, destinations: [ 'ga4', 'gtm' ] } ]
 		},
-		{ window: { dataLayer, gtag: function () { dataLayer.push( Array.prototype.slice.call( arguments ) ); }, google_tag_manager: { 'GTM-SITE': {} } } }
+		{
+			nodes: { 'script[src]': [ { src: 'https://www.googletagmanager.com/gtag/js?id=G-SITE1' } ] },
+			window: { dataLayer, gtag: function () { dataLayer.push( Array.prototype.slice.call( arguments ) ); }, google_tag_manager: { 'GTM-SITE': {} } }
+		}
 	);
 	assert.deepStrictEqual( env.scripts, [], 'no tag script loaded again' );
 	assert.ok( dataLayer.some( ( e ) => e[ 0 ] === 'event' ), 'the conversion still reaches gtag' );
@@ -454,6 +460,49 @@ test( 'a destination in site mode never gets Relay\'s pixel, even for browser-on
 	env.window.wpch.track( 'form_submission', { server: false } );
 	assert.strictEqual( fbq.calls.length, 0, 'no init and no track' );
 	assert.deepStrictEqual( JSON.parse( JSON.stringify( env.window.wpch.events.map( ( e ) => e.type ) ) ), [ 'purchase', 'form_submission' ], 'the site still gets both' );
+} );
+
+function tagEnv( destinations, opts ) {
+	const dataLayer = opts.dataLayer || [];
+	const rules = {};
+	Object.keys( destinations ).forEach( ( id ) => ( rules[ id ] = { category: 'analytics', events: null } ) );
+	const env = run(
+		{ destinations, rules, events: [ { event: { event_id: 't1', type: 'purchase' }, destinations: Object.keys( destinations ) } ] },
+		Object.assign( {}, opts, {
+			nodes: { 'script[src]': ( opts.scripts || [] ).map( ( src ) => ( { src } ) ) },
+			window: Object.assign( { dataLayer, gtag: function () { dataLayer.push( Array.prototype.slice.call( arguments ) ); } }, opts.window || {} )
+		} )
+	);
+	env.dataLayer = dataLayer;
+	return env;
+}
+
+test( 'a gtag library loaded for another id gets a config call for ours, not a second script', () => {
+	const env = tagEnv( { ga4: { measurement_id: 'G-123' } }, {
+		scripts: [ 'https://www.googletagmanager.com/gtag/js?id=G-1234' ],
+		dataLayer: [ [ 'config', 'G-1234' ] ]
+	} );
+	assert.deepStrictEqual( env.scripts, [], 'no second gtag.js' );
+	assert.ok( env.dataLayer.some( ( e ) => e[ 0 ] === 'config' && e[ 1 ] === 'G-123' ), 'G-123 is configured' );
+} );
+
+test( 'a dataLayer config entry without the gtag library still loads the library', () => {
+	const env = tagEnv( { ga4: { measurement_id: 'G-SITE2' } }, { dataLayer: [ [ 'config', 'G-SITE2' ] ] } );
+	assert.deepStrictEqual( env.scripts, [ 'https://www.googletagmanager.com/gtag/js?id=G-SITE2' ] );
+	assert.strictEqual( env.dataLayer.filter( ( e ) => e[ 0 ] === 'config' ).length, 1, 'the site config is not repeated' );
+} );
+
+test( 'a GTM container id only matches its exact id', () => {
+	const env = tagEnv( { gtm: { container_id: 'GTM-ABC' } }, { scripts: [ 'https://www.googletagmanager.com/gtm.js?id=GTM-ABCDEF' ] } );
+	assert.deepStrictEqual( env.scripts, [ 'https://www.googletagmanager.com/gtm.js?id=GTM-ABC' ] );
+} );
+
+test( 'a tag script that fails to inject is tried again on the next event', () => {
+	const env = tagEnv( { gtm: { container_id: 'GTM-RETRY' } }, { appendFails: 1 } );
+	assert.deepStrictEqual( env.scripts, [], 'first attempt blocked' );
+	assert.ok( env.dataLayer.some( ( e ) => e.event === 'wpch_purchase' ), 'the event still reaches the dataLayer' );
+	env.window.wpch.track( 'purchase', { server: false } );
+	assert.deepStrictEqual( env.scripts, [ 'https://www.googletagmanager.com/gtm.js?id=GTM-RETRY' ] );
 } );
 
 let failed = 0;
