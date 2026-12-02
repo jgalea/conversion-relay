@@ -101,7 +101,7 @@ abstract class AbstractSource implements SourceInterface {
 			$args['url'] = home_url( add_query_arg( array() ) );
 		}
 		if ( empty( $args['event_id'] ) && ! empty( $this->eid_selectors() ) ) {
-			$posted = EventIdField::posted();
+			$posted = EventIdField::take();
 			if ( null !== $posted ) {
 				$args['event_id'] = $posted;
 			}

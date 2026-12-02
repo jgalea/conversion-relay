@@ -39,6 +39,12 @@ abstract class TestCase extends BaseTestCase {
 		}
 		$ref->setValue( null, array() );
 
+		$taken = new \ReflectionProperty( \WPConversionHub\Support\EventIdField::class, 'taken' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$taken->setAccessible( true );
+		}
+		$taken->setValue( null, null );
+
 		wpch_test_filter(
 			'wpch_event',
 			function ( $event ) {
