@@ -118,8 +118,7 @@ final class Identity {
 	}
 
 	private static function remember(): bool {
-		// @phpstan-ignore-next-line -- the setting arrives with the consent settings; reading it by method_exists keeps this file working without them.
-		return ! method_exists( Settings::class, 'remember_click_ids' ) || Settings::remember_click_ids();
+		return Settings::remember_click_ids();
 	}
 
 	private static function first_valid( string ...$candidates ): string {

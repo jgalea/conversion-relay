@@ -323,8 +323,8 @@ final class SettingsPage {
 			'site'  => __( 'Your site\'s own tag, matched to the server copy', 'conversion-relay' ),
 			'off'   => __( 'Server copy only', 'conversion-relay' ),
 		);
-		$modes  = (array) self::from_settings( 'dest_browser_modes', array( $dest_id ), array( 'auto' ) );
-		$mode   = (string) self::from_settings( 'dest_browser', array( $dest_id ), (string) ( $cfg['browser'] ?? 'auto' ) );
+		$modes  = Settings::dest_browser_modes( $dest_id );
+		$mode   = Settings::dest_browser( $dest_id );
 
 		echo '<div class="wpch-field">';
 		printf( '<label for="wpch-%s-browser">%s</label>', esc_attr( $dest_id ), esc_html__( 'Browser copy', 'conversion-relay' ) );
@@ -351,17 +351,6 @@ final class SettingsPage {
 			);
 		}
 		echo '</div>';
-	}
-
-	/**
-	 * Reads a Settings value that may not exist in this build yet.
-	 *
-	 * @param mixed[] $args
-	 * @param mixed   $fallback
-	 * @return mixed
-	 */
-	private static function from_settings( string $method, array $args, $fallback ) {
-		return method_exists( Settings::class, $method ) ? Settings::$method( ...$args ) : $fallback;
 	}
 
 	private function render_tags(): void {
@@ -587,7 +576,7 @@ final class SettingsPage {
 		printf(
 			'<tr><th scope="row">%s</th><td><label><input type="checkbox" name="consent[remember_click_ids]" value="1" %s /> %s</label><p class="description">%s</p></td></tr>',
 			esc_html__( 'Remember ad click IDs', 'conversion-relay' ),
-			checked( (bool) self::from_settings( 'remember_click_ids', array(), ! empty( $c['remember_click_ids'] ) ), true, false ),
+			checked( Settings::remember_click_ids(), true, false ),
 			esc_html__( 'Keep the click ID from an ad visit in a first-party cookie', 'conversion-relay' ),
 			esc_html__( 'Lets a conversion later in the visit be matched to the Google, Meta or TikTok ad that brought the visitor. Stored only after the visitor gives marketing consent.', 'conversion-relay' )
 		);
@@ -833,8 +822,7 @@ final class SettingsPage {
 					$existing[ $key ] = $val;
 				}
 				if ( isset( $in['browser'] ) ) {
-					$modes               = (array) self::from_settings( 'dest_browser_modes', array( $id ), array( 'auto' ) );
-					$existing['browser'] = in_array( $in['browser'], $modes, true ) ? (string) $in['browser'] : 'auto';
+					$existing['browser'] = in_array( $in['browser'], Settings::dest_browser_modes( $id ), true ) ? (string) $in['browser'] : 'auto';
 				}
 				if ( ! empty( $in['events_set'] ) ) {
 					$existing['events'] = array_values( array_intersect( EventType::all(), isset( $in['events'] ) && is_array( $in['events'] ) ? $in['events'] : array() ) );
