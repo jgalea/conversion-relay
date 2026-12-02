@@ -100,6 +100,14 @@ abstract class AbstractDestination implements DestinationInterface {
 	}
 
 	/**
+	 * Read a 2xx response. Platforms that answer 2xx and report a refused event
+	 * in the body override this to turn that into a failure.
+	 */
+	protected function read_accepted( string $body, int $code ): DeliveryResult {
+		return DeliveryResult::success( $body, $code );
+	}
+
+	/**
 	 * Non-blocking-friendly POST used by server transports.
 	 *
 	 * @param array<string,mixed> $body
@@ -122,7 +130,7 @@ abstract class AbstractDestination implements DestinationInterface {
 
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		if ( $code >= 200 && $code < 300 ) {
-			return DeliveryResult::success( (string) wp_remote_retrieve_body( $response ), $code );
+			return $this->read_accepted( (string) wp_remote_retrieve_body( $response ), $code );
 		}
 
 		return DeliveryResult::failure(

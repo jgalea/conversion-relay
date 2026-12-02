@@ -5,9 +5,12 @@ declare( strict_types=1 );
 namespace WPConversionHub;
 
 use WPConversionHub\Destinations\DestinationInterface;
+use WPConversionHub\Destinations\Ga4;
 use WPConversionHub\Hub\ClientQueue;
 use WPConversionHub\Hub\Dispatcher;
 use WPConversionHub\Hub\RateLimit;
+use WPConversionHub\Sources\AbstractSource;
+use WPConversionHub\Support\EventIdField;
 use WPConversionHub\Support\Registry;
 use WPConversionHub\Support\Settings;
 
@@ -39,7 +42,7 @@ final class Frontend {
 			return;
 		}
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
+			define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the page-cache constant caching plugins read, not ours to prefix.
 		}
 		nocache_headers();
 	}
@@ -89,21 +92,26 @@ final class Frontend {
 	public function print_data(): void {
 		$configs = array();
 		$rules   = array();
+		$server  = false;
 		foreach ( $this->registry->destinations() as $destination ) {
 			if ( ! Settings::dest_enabled( $destination->id() ) || ! $destination->is_configured() ) {
 				continue;
 			}
-			if ( ! in_array( DestinationInterface::TRANSPORT_CLIENT, $destination->transports(), true ) ) {
+			$server = $server || in_array( DestinationInterface::TRANSPORT_SERVER, $destination->transports(), true );
+			$mode   = Dispatcher::browser_mode( $destination );
+			if ( ! in_array( DestinationInterface::TRANSPORT_CLIENT, $destination->transports(), true ) || ! Dispatcher::pixel_runs( $destination, $mode ) ) {
 				continue;
 			}
 			$configs[ $destination->id() ] = $destination->client_config();
 			$rules[ $destination->id() ]   = array(
 				'category' => $destination->consent_category(),
 				'events'   => Settings::dest_events( $destination->id() ),
+				'browser'  => $mode,
 			);
 		}
 
-		$forms = array();
+		$forms         = array();
+		$eid_selectors = array();
 		foreach ( $this->registry->sources() as $source ) {
 			if ( ! Settings::source_enabled( $source->id() ) || ! $source->is_available() ) {
 				continue;
@@ -111,14 +119,21 @@ final class Frontend {
 			foreach ( $source->client_selectors() as $selector ) {
 				$forms[] = $selector;
 			}
+			if ( $source instanceof AbstractSource ) {
+				foreach ( $source->eid_selectors() as $selector ) {
+					$eid_selectors[] = $selector;
+				}
+			}
 		}
-		$forms = array_values( array_unique( $forms ) );
+		$forms         = array_values( array_unique( $forms ) );
+		$eid_selectors = array_values( array_unique( $eid_selectors ) );
 
-		$media = Settings::source_enabled( 'media' );
+		$media     = Settings::source_enabled( 'media' );
+		$click_ids = Settings::remember_click_ids();
 
 		$events = ClientQueue::flush();
 
-		if ( empty( $configs ) && empty( $events ) && empty( $forms ) && ! $media ) {
+		if ( empty( $configs ) && empty( $events ) && empty( $forms ) && empty( $eid_selectors ) && ! $media && ! ( $click_ids && $server ) ) {
 			return;
 		}
 
@@ -130,7 +145,9 @@ final class Frontend {
 		$signals = ! empty( $consent['require_consent'] ) && ( isset( $configs['ga4'] ) || isset( $configs['google_ads'] ) ) ? $levels : null;
 		$gate    = ! empty( $consent['require_consent'] ) ? $levels + array( 'dnt' => ! empty( $consent['respect_dnt'] ) ) : null;
 
-		$data = array(
+		// Logged-in pages are generally kept out of full-page caches.
+		$debug = is_user_logged_in() && current_user_can( 'manage_options' );
+		$data  = array(
 			'consent'      => $signals,
 			'gate'         => $gate,
 			'rules'        => $rules,
@@ -140,10 +157,24 @@ final class Frontend {
 			'events'       => array_values( $events ),
 			'forms'        => $forms,
 			'media'        => $media,
+			'eidSelectors' => $eid_selectors,
+			'debug'        => $debug,
+			'clickIds'     => $click_ids,
 		);
+		if ( isset( $configs['ga4'] ) ) {
+			$data['ga4LeadEvent'] = Ga4::lead_event();
+		}
+
+		$json = wp_json_encode( $data, JSON_INVALID_UTF8_SUBSTITUTE );
+		if ( false === $json ) {
+			foreach ( $events as $entry ) {
+				ClientQueue::add( (array) ( $entry['event'] ?? array() ), (array) ( $entry['destinations'] ?? array() ), ! empty( $entry['expose'] ) );
+			}
+			return;
+		}
 
 		wp_print_inline_script_tag(
-			'window.wpchData = ' . wp_json_encode( $data ) . ';',
+			'window.wpchData = ' . $json . ';',
 			array( 'id' => 'wpch-data' )
 		);
 	}
@@ -218,18 +249,21 @@ final class Frontend {
 		}
 		$meta = map_deep( $meta, 'sanitize_text_field' );
 
-		$this->dispatcher->dispatch(
-			\WPConversionHub\Event\NormalizedEvent::create(
-				array(
-					'type'   => $type,
-					'source' => 'client',
-					'origin' => 'client',
-					'value'  => $value,
-					'meta'   => $meta,
-					'url'    => esc_url_raw( (string) $request->get_param( 'url' ) ),
-				)
-			)
+		$args = array(
+			'type'   => $type,
+			'source' => 'client',
+			'origin' => 'client',
+			'value'  => $value,
+			'meta'   => $meta,
+			'url'    => esc_url_raw( (string) $request->get_param( 'url' ) ),
 		);
+
+		$event_id = $request->get_param( 'event_id' );
+		if ( EventIdField::is_valid( $event_id ) ) {
+			$args['event_id'] = $event_id;
+		}
+
+		$this->dispatcher->dispatch( \WPConversionHub\Event\NormalizedEvent::create( $args ) );
 
 		return new \WP_REST_Response( array( 'ok' => true ), 200 );
 	}

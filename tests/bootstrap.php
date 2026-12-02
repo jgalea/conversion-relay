@@ -36,6 +36,9 @@ if ( ! function_exists( 'get_option' ) ) {
 }
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $name, $value, $autoload = null ) { // phpcs:ignore
+		if ( ! empty( $GLOBALS['wpch_test_option_write_fails'][ $name ] ) ) {
+			return false;
+		}
 		$GLOBALS['wpch_test_options'][ $name ] = $value;
 		return true;
 	}
@@ -58,6 +61,8 @@ function wpch_test_reset(): void { // phpcs:ignore
 	$GLOBALS['wpch_test_transients'] = array();
 	$GLOBALS['wpch_test_http']       = array();
 	$GLOBALS['wpch_test_http_code']  = 200;
+	$GLOBALS['wpch_test_http_body']  = '{}';
+	$GLOBALS['wpch_test_schedule_fails'] = false;
 	$GLOBALS['wpch_test_scheduled']  = array();
 	$GLOBALS['wpch_test_orders']     = array();
 	$GLOBALS['wpch_test_orders_by_email'] = array();
@@ -65,9 +70,13 @@ function wpch_test_reset(): void { // phpcs:ignore
 	$GLOBALS['wpch_test_checkout']   = false;
 	$GLOBALS['wpch_test_wc']         = null;
 	$GLOBALS['wpch_test_subscription_parent'] = null;
+	$GLOBALS['wpch_test_logged_in']  = false;
+	$GLOBALS['wpch_test_cron_dedupe'] = false;
+	$GLOBALS['wpch_test_option_write_fails'] = array();
 	$GLOBALS['wpdb']                 = new \WPConversionHub\Tests\Support\FakeWpdb();
 	$_COOKIE                         = array();
 	$_SERVER['REMOTE_ADDR']          = '203.0.113.9';
+	$_SERVER['REQUEST_TIME_FLOAT']   = 1700000000.0;
 	unset( $_SERVER['HTTP_USER_AGENT'], $_SERVER['HTTP_DNT'] );
 	\WPConversionHub\Support\Settings::save( \WPConversionHub\Support\Settings::defaults() );
 }

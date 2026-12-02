@@ -4,7 +4,7 @@ Tags: conversion tracking, analytics, google analytics, meta pixel, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.2
+Stable tag: 0.3.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -62,8 +62,8 @@ For every enabled destination, each tracked conversion sends: the event name
 used for deduplication, order value and currency, cart or line items where the
 platform supports them, the page URL and referrer, a timestamp, the visitor's IP
 address and user agent, and any first-party click or analytics identifiers
-present in cookies or the URL (`_ga`, `_fbp`, `_fbc`, `gclid`, `wbraid`,
-`gbraid`).
+present in cookies, the URL or form fields (`_ga`, `_fbp`, `_fbc`, `gclid`, `wbraid`,
+`gbraid`, `ttclid`, `_ttp`).
 
 If you switch on enhanced conversions (off by default), customer email, phone and
 name are SHA-256 hashed before sending. Plain-text customer details are never
@@ -91,7 +91,8 @@ https://www.microsoft.com/en-us/privacy/privacystatement
 
 **TikTok Ads**
 Conversions are sent to the TikTok Events API at business-api.tiktok.com from
-your server. Business products terms:
+your server, and the TikTok Pixel is loaded from analytics.tiktok.com in the
+visitor's browser when you choose the Relay browser copy. Business products terms:
 https://ads.tiktok.com/i18n/official/policy/business-products-terms Privacy
 policy: https://www.tiktok.com/legal/page/global/privacy-policy/en
 
@@ -182,6 +183,26 @@ failures and retries. `wp conversion-relay status` shows the same from WP-CLI.
 Yes. Register your own source or destination with `wpch_register_source` /
 `wpch_register_destination` — no core changes needed.
 
+= Using your own pixel code =
+
+Set the destination's Browser copy to your site's own tag, then pass Conversion
+Relay's event ID with each event so the platform counts the browser and server
+copies as one conversion. For a Meta lead from a form:
+
+    fbq('track', 'Lead', {}, {eventID: wpch.eventId(form)});
+
+Every conversion is also listed in `wpch.events` and fires a `wpch:conversion`
+event in the browser:
+
+    var metaNames = {purchase: 'Purchase', form_submission: 'Lead'};
+    document.addEventListener('wpch:conversion', function (e) {
+        var name = metaNames[e.detail.type];
+        if (!name) {
+            return;
+        }
+        fbq('track', name, {value: e.detail.value, currency: e.detail.currency}, {eventID: e.detail.event_id});
+    });
+
 == Screenshots ==
 
 1. Destinations — connect analytics and ad platforms with no code.
@@ -190,6 +211,22 @@ Yes. Register your own source or destination with `wpch_register_source` /
 4. Consent — analytics and advertising consent defaults, with Do Not Track.
 
 == Changelog ==
+
+= 0.3.3 =
+* New Browser copy setting for each destination: Server copy only, Conversion Relay's pixel with a matching event ID so the platform counts the conversion once, or the event ID passed to your site's own tag. With your own tag, Conversion Relay's pixel stays off for that platform, and your code reads conversions from `wpch.events` and the `wpch:conversion` browser event once the visitor allows marketing.
+* A conversion reaches every ad platform it's meant for when one platform uses your site's own tag and another uses Conversion Relay's pixel.
+* With the browser copy set to Server copy only, no browser pixel loads for that platform. TikTok sends from the server only unless you choose Conversion Relay's pixel, which fires with the same event ID as the server event.
+* Browser pixels for conversions that finish on a later page follow each destination's event list and the visitor's consent, and fire once per destination. An order that's updated again, for example marked completed after payment, doesn't fire the browser pixel a second time.
+* Queued events are checked against your current destination settings before they're sent, and show as Skipped in the event log when a destination was turned off or an event removed. Skipped deliveries can be re-queued from the event log once the destination's settings are fixed.
+* Delivery status is clearer: a delivery that can't be scheduled shows as Failed and can be re-queued, and events refused by TikTok or Pinterest, or flagged by GA4 debug validation, show as Gave up with the platform's reason. Deliveries move to WP-Cron when Action Scheduler can't take them.
+* GA4 refunds from WooCommerce and Easy Digital Downloads carry the original order number, so GA4 matches full and partial refunds to the purchase.
+* WooCommerce counts every add-to-cart, including adding the same product again.
+* Contact Form 7 conversions use one event ID in the browser and on the server, and fire as soon as the form is sent. Each form on a page keeps its own event ID, and each submission is counted once. Order event IDs are unique to each site, so they can't be worked out from an order number.
+* New Remember ad click IDs setting for Google, Meta and TikTok, stored after marketing consent. It's on for new installs and off for existing sites until you turn it on. Click IDs from the landing page wait until the visitor answers your consent banner, even on a later page, a click ID from the current visit takes priority over an older one, and TikTok receives ttclid and ttp.
+* Stored ad click IDs are removed as soon as a visitor withdraws marketing consent.
+* The Destinations tab lists tags already on your site, with a Rescan button, and warns when a destination's tag is already on the page. Conversion Relay leaves an existing Meta pixel, Google tag or Google Tag Manager setup in place and matches tag IDs exactly. The tag scan only reads pages on your own site, including after redirects, and keeps your last results when it can't reach a page.
+* New installs send form submissions to GA4 as generate_lead, in the browser and from the server. Existing sites keep their current event name and see a notice about the option.
+* Destination settings fit on phone screens.
 
 = 0.3.2 =
 * Begin checkout is now reported once per real visitor checkout session instead of on every page load. Bots, crawlers, HEAD requests and empty carts are ignored, and the same visitor isn't counted again for 30 minutes. Applies to Easy Digital Downloads and WooCommerce.
@@ -232,6 +269,9 @@ Yes. Register your own source or destination with `wpch_register_source` /
   destinations across analytics and advertising.
 
 == Upgrade Notice ==
+
+= 0.3.3 =
+Adds a Browser copy setting per destination, a TikTok browser pixel and ad click ID capture, with more accurate refunds, add-to-cart counts and delivery status.
 
 = 0.3.2 =
 Stops begin checkout events from being inflated by bots and repeat page loads.

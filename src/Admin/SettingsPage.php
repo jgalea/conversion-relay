@@ -7,6 +7,7 @@ namespace WPConversionHub\Admin;
 use WPConversionHub\Destinations\DestinationInterface;
 use WPConversionHub\Event\EventType;
 use WPConversionHub\Event\NormalizedEvent;
+use WPConversionHub\Hub\Dispatcher;
 use WPConversionHub\Hub\Queue;
 use WPConversionHub\Storage\EventLog;
 use WPConversionHub\Support\Identity;
@@ -35,6 +36,7 @@ final class SettingsPage {
 		add_action( 'admin_post_wpch_save', array( $this, 'save' ) );
 		add_action( 'admin_post_wpch_status', array( $this, 'status_action' ) );
 		add_action( 'admin_post_wpch_dismiss', array( $this, 'dismiss_notice' ) );
+		add_action( 'admin_post_wpch_scan', array( $this, 'scan_action' ) );
 		add_action( 'admin_notices', array( $this, 'inactive_notice' ) );
 		add_action( 'admin_notices', array( $this, 'event_lists_notice' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
@@ -168,6 +170,10 @@ final class SettingsPage {
 		}
 		echo '</h2>';
 
+		if ( 'destinations' === $tab ) {
+			$this->render_tags();
+		}
+
 		if ( 'status' === $tab ) {
 			$this->render_status();
 		} else {
@@ -251,6 +257,10 @@ final class SettingsPage {
 				$this->render_field( $id, (string) $key, $field, $cfg );
 			}
 
+			if ( in_array( DestinationInterface::TRANSPORT_SERVER, $dest->transports(), true ) && in_array( DestinationInterface::TRANSPORT_CLIENT, $dest->transports(), true ) ) {
+				$this->render_browser_mode( $dest, $cfg );
+			}
+
 			$this->render_events( $id );
 
 			if ( in_array( DestinationInterface::TRANSPORT_SERVER, $dest->transports(), true ) ) {
@@ -302,6 +312,153 @@ final class SettingsPage {
 			echo '<p class="description">' . esc_html( (string) $field['help'] ) . '</p>';
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * @param array<string,mixed> $cfg
+	 */
+	private function render_browser_mode( DestinationInterface $dest, array $cfg ): void {
+		$dest_id = $dest->id();
+		$labels  = array(
+			'auto'  => Dispatcher::pixel_runs( $dest, 'auto' )
+				? __( 'Automatic: the server copy, plus Conversion Relay\'s pixel for events only the browser sees', 'conversion-relay' )
+				: __( 'Automatic: the server copy only', 'conversion-relay' ),
+			'relay' => __( 'Conversion Relay\'s pixel, matched to the server copy', 'conversion-relay' ),
+			'site'  => __( 'Your site\'s own tag, matched to the server copy', 'conversion-relay' ),
+			'off'   => __( 'Server copy only', 'conversion-relay' ),
+		);
+		$modes   = Settings::dest_browser_modes( $dest_id, $dest );
+		$mode    = Settings::dest_browser( $dest_id, $dest );
+
+		echo '<div class="wpch-field">';
+		printf( '<label for="wpch-%s-browser">%s</label>', esc_attr( $dest_id ), esc_html__( 'Browser copy', 'conversion-relay' ) );
+		printf( '<select id="wpch-%1$s-browser" name="dest[%1$s][browser]">', esc_attr( $dest_id ) );
+		foreach ( $modes as $value ) {
+			$value = (string) $value;
+			printf( '<option value="%s" %s>%s</option>', esc_attr( $value ), selected( $mode, $value, false ), esc_html( $labels[ $value ] ?? $value ) );
+		}
+		echo '</select>';
+		echo '<p class="description">' . esc_html__( 'How the browser side of each conversion is handled when the server sends it too. A shared event ID lets the platform count both copies as one conversion.', 'conversion-relay' ) . '</p>';
+
+		$found = TagScan::conflict( $dest_id, $cfg, (array) get_option( TagScan::OPTION, array() ) );
+		if ( '' !== $found && in_array( $mode, array( 'auto', 'relay' ), true ) && in_array( 'site', $modes, true ) ) {
+			printf(
+				'<div class="notice notice-warning inline"><p>%s</p></div>',
+				esc_html(
+					sprintf(
+						/* translators: 1: tag ID found on the site, 2: name of the browser copy option. */
+						__( 'Your site already loads the tag %1$s. Choose "%2$s" so it shares an event ID with the server copy and each conversion counts once.', 'conversion-relay' ),
+						$found,
+						$labels['site']
+					)
+				)
+			);
+		}
+		echo '</div>';
+	}
+
+	private function render_tags(): void {
+		$detected = get_option( TagScan::OPTION, array() );
+		$detected = is_array( $detected ) ? $detected : array();
+		$kinds    = array(
+			'meta'   => __( 'Meta pixel', 'conversion-relay' ),
+			'gtag'   => __( 'Google tag', 'conversion-relay' ),
+			'gtm'    => __( 'Google Tag Manager', 'conversion-relay' ),
+			'tiktok' => __( 'TikTok pixel', 'conversion-relay' ),
+		);
+
+		echo '<section class="wpch-tags">';
+		echo '<h2>' . esc_html__( 'Tags found', 'conversion-relay' ) . '</h2>';
+		echo '<p class="description">' . esc_html__( 'Ad and analytics tags your site already loads through its theme, other plugins or custom code. Checks your home page and one more page of your choice.', 'conversion-relay' ) . '</p>';
+
+		if ( empty( $detected['scanned_at'] ) ) {
+			echo '<p>' . esc_html__( 'Run a scan to see which tags your site loads.', 'conversion-relay' ) . '</p>';
+		} else {
+			$groups = array();
+			foreach ( $kinds as $kind => $label ) {
+				$ids = isset( $detected[ $kind ] ) && is_array( $detected[ $kind ] ) ? $detected[ $kind ] : array();
+				if ( ! empty( $ids ) ) {
+					$groups[ $label ] = array_map( 'strval', $ids );
+				}
+			}
+			$plugins = array();
+			foreach ( (array) ( $detected['plugins'] ?? array() ) as $slug ) {
+				$plugins[] = TagScan::PLUGINS[ (string) $slug ] ?? (string) $slug;
+			}
+			if ( ! empty( $plugins ) ) {
+				$groups[ __( 'Tracking plugins', 'conversion-relay' ) ] = $plugins;
+			}
+
+			if ( empty( $groups ) ) {
+				echo '<p>' . esc_html__( 'No other ad or analytics tags found.', 'conversion-relay' ) . '</p>';
+			} else {
+				echo '<dl class="wpch-tag-list">';
+				foreach ( $groups as $label => $items ) {
+					echo '<div><dt>' . esc_html( $label ) . '</dt><dd>';
+					foreach ( $items as $item ) {
+						echo '<span class="wpch-chip">' . esc_html( $item ) . '</span> ';
+					}
+					echo '</dd></div>';
+				}
+				echo '</dl>';
+			}
+
+			printf(
+				'<p class="description">%s</p>',
+				esc_html(
+					sprintf(
+						/* translators: %s: date and time of the last scan. */
+						__( 'Last scanned %s.', 'conversion-relay' ),
+						wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $detected['scanned_at'] )
+					)
+				)
+			);
+		}
+
+		printf( '<form method="post" action="%s" class="wpch-scan">', esc_url( admin_url( 'admin-post.php' ) ) );
+		wp_nonce_field( 'wpch_scan' );
+		echo '<input type="hidden" name="action" value="wpch_scan" />';
+		printf(
+			'<div class="wpch-field"><label for="wpch-scan-url">%s</label><input type="url" id="wpch-scan-url" name="wpch_scan_url" value="%s" placeholder="%s" /></div>',
+			esc_html__( 'Also scan this page (optional)', 'conversion-relay' ),
+			esc_attr( (string) get_option( TagScan::URL_OPTION, '' ) ),
+			esc_attr( home_url( '/checkout/' ) )
+		);
+		printf( '<button type="submit" class="button">%s</button>', esc_html__( 'Rescan', 'conversion-relay' ) );
+		echo '</form></section>';
+	}
+
+	public function scan_action(): void {
+		if ( ! current_user_can( self::CAP ) || ! check_admin_referer( 'wpch_scan' ) ) {
+			wp_die( esc_html__( 'Unauthorized', 'conversion-relay' ), '', array( 'response' => 403 ) );
+		}
+
+		$url = isset( $_POST['wpch_scan_url'] ) && is_string( $_POST['wpch_scan_url'] ) ? esc_url_raw( trim( wp_unslash( $_POST['wpch_scan_url'] ) ) ) : '';
+		if ( '' !== $url && ! TagScan::same_site( $url ) ) {
+			$this->flash( 'error', __( 'Enter a page on this site to scan.', 'conversion-relay' ) );
+		} else {
+			update_option( TagScan::URL_OPTION, $url, false );
+			$result = TagScan::run( $url );
+			$count  = 0;
+			foreach ( array( 'meta', 'gtag', 'gtm', 'tiktok', 'plugins' ) as $kind ) {
+				$count += count( (array) ( $result[ $kind ] ?? array() ) );
+			}
+			if ( empty( $result ) ) {
+				$this->flash( 'error', __( 'The scan could not read a page on your site. The previous results are kept.', 'conversion-relay' ) );
+			} else {
+				$this->flash(
+					'success',
+					sprintf(
+						/* translators: %d: number of tags and tracking plugins found. */
+						_n( 'Scan finished: %d tag or tracking plugin found.', 'Scan finished: %d tags or tracking plugins found.', $count, 'conversion-relay' ),
+						$count
+					)
+				);
+			}
+		}
+
+		wp_safe_redirect( admin_url( 'options-general.php?page=' . self::SLUG . '&tab=destinations' ) );
+		exit;
 	}
 
 	private function render_events( string $dest_id ): void {
@@ -425,6 +582,13 @@ final class SettingsPage {
 			echo '</select></td></tr>';
 		}
 		printf(
+			'<tr><th scope="row">%s</th><td><label><input type="checkbox" name="consent[remember_click_ids]" value="1" %s /> %s</label><p class="description">%s</p></td></tr>',
+			esc_html__( 'Remember ad click IDs', 'conversion-relay' ),
+			checked( Settings::remember_click_ids(), true, false ),
+			esc_html__( 'Keep the click ID from an ad visit in a first-party cookie', 'conversion-relay' ),
+			esc_html__( 'Lets a conversion later in the visit be matched to the Google, Meta or TikTok ad that brought the visitor. Stored only after the visitor gives marketing consent.', 'conversion-relay' )
+		);
+		printf(
 			'<tr><th scope="row">%s</th><td><label><input type="checkbox" name="enhanced_conversions" value="1" %s /> %s</label></td></tr>',
 			esc_html__( 'Enhanced conversions', 'conversion-relay' ),
 			checked( Settings::enhanced_conversions_enabled(), true, false ),
@@ -449,9 +613,10 @@ final class SettingsPage {
 			EventLog::STATUS_SENT    => __( 'Sent', 'conversion-relay' ),
 			EventLog::STATUS_FAILED  => __( 'Failed', 'conversion-relay' ),
 			EventLog::STATUS_DEAD    => __( 'Gave up', 'conversion-relay' ),
+			EventLog::STATUS_SKIPPED => __( 'Skipped', 'conversion-relay' ),
 		);
 
-		echo '<p class="wpch-legend description">' . esc_html__( 'Pending: queued for delivery. Sent: accepted by the platform. Failed: will retry with a growing delay. Gave up: all retries used, re-queue it once the cause is fixed.', 'conversion-relay' ) . '</p>';
+		echo '<p class="wpch-legend description">' . esc_html__( 'Pending: queued for delivery. Sent: accepted by the platform. Failed: will retry with a growing delay. Gave up: all retries used or refused by the platform, re-queue it once the cause is fixed. Skipped: the destination was turned off, incomplete or no longer takes that event when it came up for delivery, re-queue it once the setting is fixed.', 'conversion-relay' ) . '</p>';
 
 		printf( '<form method="get" class="wpch-status-bar"><input type="hidden" name="page" value="%s" /><input type="hidden" name="tab" value="status" />', esc_attr( self::SLUG ) );
 		echo '<label class="screen-reader-text" for="wpch-f-status">' . esc_html__( 'Filter by status', 'conversion-relay' ) . '</label><select id="wpch-f-status" name="status"><option value="">' . esc_html__( 'All statuses', 'conversion-relay' ) . '</option>';
@@ -493,7 +658,7 @@ final class SettingsPage {
 		}
 		foreach ( $rows as $row ) {
 			$row_status = (string) ( $row['status'] ?? '' );
-			$retry      = in_array( $row_status, array( EventLog::STATUS_FAILED, EventLog::STATUS_DEAD ), true )
+			$retry      = in_array( $row_status, array( EventLog::STATUS_FAILED, EventLog::STATUS_DEAD, EventLog::STATUS_SKIPPED ), true )
 				? sprintf( '<button type="submit" class="button button-small" name="wpch_op" value="retry:%d">%s</button>', (int) $row['id'], esc_html__( 'Re-queue', 'conversion-relay' ) )
 				: '';
 			printf(
@@ -664,6 +829,9 @@ final class SettingsPage {
 					}
 					$existing[ $key ] = $val;
 				}
+				if ( isset( $in['browser'] ) ) {
+					$existing['browser'] = in_array( $in['browser'], Settings::dest_browser_modes( $id, $dest ), true ) ? (string) $in['browser'] : Settings::dest_browser( $id, $dest );
+				}
 				if ( ! empty( $in['events_set'] ) ) {
 					$existing['events'] = array_values( array_intersect( EventType::all(), isset( $in['events'] ) && is_array( $in['events'] ) ? $in['events'] : array() ) );
 				}
@@ -686,10 +854,11 @@ final class SettingsPage {
 		if ( 'consent' === $tab ) {
 			$consent                          = isset( $_POST['consent'] ) && is_array( $_POST['consent'] ) ? map_deep( wp_unslash( $_POST['consent'] ), 'sanitize_text_field' ) : array();
 			$settings['consent']              = array(
-				'require_consent'   => ! empty( $consent['require_consent'] ),
-				'respect_dnt'       => ! empty( $consent['respect_dnt'] ),
-				'analytics_default' => 'denied' === ( $consent['analytics_default'] ?? 'granted' ) ? 'denied' : 'granted',
-				'ads_default'       => 'granted' === ( $consent['ads_default'] ?? 'denied' ) ? 'granted' : 'denied',
+				'require_consent'    => ! empty( $consent['require_consent'] ),
+				'respect_dnt'        => ! empty( $consent['respect_dnt'] ),
+				'analytics_default'  => 'denied' === ( $consent['analytics_default'] ?? 'granted' ) ? 'denied' : 'granted',
+				'ads_default'        => 'granted' === ( $consent['ads_default'] ?? 'denied' ) ? 'granted' : 'denied',
+				'remember_click_ids' => ! empty( $consent['remember_click_ids'] ),
 			);
 			$settings['enhanced_conversions'] = ! empty( $_POST['enhanced_conversions'] );
 		}

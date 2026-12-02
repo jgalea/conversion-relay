@@ -10,6 +10,11 @@ namespace WPConversionHub\Support;
  */
 final class Identity {
 
+	private const CLICK_ID_KEYS = array( 'gclid', 'gbraid', 'wbraid', 'ttclid', 'ttp', 'fbp', 'fbc' );
+
+	// fbc, fbclid and ttclid values run longer than the other ids.
+	private const LONG_ID = 500;
+
 	/**
 	 * @return array<string,string>
 	 */
@@ -27,22 +32,7 @@ final class Identity {
 			$identity['session_number'] = $session['number'];
 		}
 
-		foreach ( array(
-			'_fbp' => 'fbp',
-			'_fbc' => 'fbc',
-		) as $cookie => $key ) {
-			$value = self::cookie( $cookie );
-			if ( '' !== $value ) {
-				$identity[ $key ] = $value;
-			}
-		}
-
-		foreach ( array( 'gclid', 'wbraid', 'gbraid' ) as $param ) {
-			$value = self::click_id( $param );
-			if ( '' !== $value ) {
-				$identity[ $param ] = $value;
-			}
-		}
+		$identity = array_merge( $identity, self::click_ids() );
 
 		$identity['ip']         = self::ip();
 		$identity['user_agent'] = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
@@ -86,13 +76,105 @@ final class Identity {
 		return array();
 	}
 
-	private static function click_id( string $param ): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- inbound ad click id on a plain landing URL, no nonce is possible.
-		if ( isset( $_GET[ $param ] ) ) {
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tracking parameter, sanitized below.
-			return sanitize_text_field( wp_unslash( $_GET[ $param ] ) );
+	/**
+	 * A click id in the current request (the landing URL, then a posted form
+	 * field) is the latest ad click, so it beats any stored cookie.
+	 *
+	 * @return array<string,string>
+	 */
+	private static function click_ids(): array {
+		$remember = self::remember();
+		$ids      = array();
+
+		foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
+			$ids[ $key ] = self::first_valid(
+				self::query( $key ),
+				self::posted( $key ),
+				$remember ? self::cookie( 'wpch_' . $key ) : '',
+				'gclid' === $key ? self::gcl_aw() : ''
+			);
 		}
-		return self::cookie( 'wpch_' . $param );
+
+		$ids['ttclid'] = self::valid_for(
+			'ttclid',
+			self::query( 'ttclid' ),
+			self::posted( 'ttclid' ),
+			$remember ? self::cookie( 'wpch_ttclid' ) : ''
+		);
+		$ids['ttp']    = self::first_valid( self::cookie( '_ttp' ) );
+		$ids['fbp']    = self::first_valid( self::cookie( '_fbp' ) );
+
+		$fbclid     = self::valid_for( 'fbclid', self::query( 'fbclid' ), self::posted( 'fbclid' ) );
+		$ids['fbc'] = '' !== $fbclid
+			? self::valid_for( 'fbc', 'fb.1.' . (int) round( microtime( true ) * 1000 ) . '.' . $fbclid )
+			: self::valid_for( 'fbc', $remember ? self::cookie( 'wpch_fbc' ) : '', self::cookie( '_fbc' ) );
+
+		$ids      = array_filter( $ids, static fn( string $v ): bool => '' !== $v );
+		$filtered = apply_filters( 'wpch_click_ids', $ids );
+		if ( ! is_array( $filtered ) ) {
+			return $ids;
+		}
+
+		$out = array();
+		foreach ( self::CLICK_ID_KEYS as $key ) {
+			$value = isset( $filtered[ $key ] ) && is_scalar( $filtered[ $key ] ) ? self::valid_for( $key, (string) $filtered[ $key ] ) : '';
+			if ( '' !== $value ) {
+				$out[ $key ] = $value;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The first candidate that is a valid value for this click id key.
+	 */
+	private static function valid_for( string $key, string ...$candidates ): string {
+		foreach ( $candidates as $candidate ) {
+			if ( strlen( $candidate ) > ( in_array( $key, array( 'fbc', 'fbclid', 'ttclid' ), true ) ? self::LONG_ID : 255 ) ) {
+				continue;
+			}
+			$pattern = 'fbc' === $key ? '/^fb\.\d+\.\d+\.[A-Za-z0-9._\-]+$/' : '/^[A-Za-z0-9._\-]+$/';
+			if ( 1 === preg_match( $pattern, $candidate ) ) {
+				return $candidate;
+			}
+		}
+		return '';
+	}
+
+	private static function remember(): bool {
+		return Settings::remember_click_ids();
+	}
+
+	private static function first_valid( string ...$candidates ): string {
+		foreach ( $candidates as $candidate ) {
+			if ( 1 === preg_match( '/^[A-Za-z0-9._\-]{1,255}$/', $candidate ) ) {
+				return $candidate;
+			}
+		}
+		return '';
+	}
+
+	private static function gcl_aw(): string {
+		$parts = explode( '.', self::cookie( '_gcl_aw' ), 3 );
+		return 3 === count( $parts ) && 'GCL' === $parts[0] ? $parts[2] : '';
+	}
+
+	private static function query( string $param ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- inbound ad click id on a plain landing URL, no nonce is possible.
+		if ( isset( $_GET[ $param ] ) && is_scalar( $_GET[ $param ] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tracking parameter, sanitized below.
+			return sanitize_text_field( wp_unslash( (string) $_GET[ $param ] ) );
+		}
+		return '';
+	}
+
+	private static function posted( string $field ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- read-only tracking field posted by a third-party form, sanitized below.
+		if ( isset( $_POST[ $field ] ) && is_scalar( $_POST[ $field ] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- read-only tracking field, sanitized below.
+			return sanitize_text_field( wp_unslash( (string) $_POST[ $field ] ) );
+		}
+		return '';
 	}
 
 	private static function cookie( string $name ): string {

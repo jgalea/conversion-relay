@@ -77,10 +77,12 @@ final class NormalizedEvent {
 
 	/**
 	 * Deterministic-when-possible id, so redirects and retries do not mint a new one.
+	 * Keyed with the site's secret, so a visitor can't work out the id of an order
+	 * that doesn't exist yet and claim it first with a browser-minted form id.
 	 */
 	public static function mint_id( string $source, string $type, string $entity_id ): string {
 		if ( '' !== $entity_id ) {
-			return substr( md5( $source . '|' . $type . '|' . $entity_id ), 0, 24 );
+			return substr( wp_hash( 'wpch_event|' . $source . '|' . $type . '|' . $entity_id ), 0, 24 );
 		}
 		return substr( md5( uniqid( $source . $type, true ) ), 0, 24 );
 	}

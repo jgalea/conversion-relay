@@ -21,9 +21,10 @@ final class ClientQueue {
 	/**
 	 * @param array<string,mixed> $event
 	 * @param string[]            $destinations
+	 * @param bool                $expose Hand the event to the page even when no Relay pixel fires for it.
 	 */
-	public static function add( array $event, array $destinations ): void {
-		if ( empty( $destinations ) ) {
+	public static function add( array $event, array $destinations, bool $expose = false ): void {
+		if ( empty( $destinations ) && ! $expose ) {
 			return;
 		}
 
@@ -31,6 +32,9 @@ final class ClientQueue {
 			'event'        => $event,
 			'destinations' => array_values( $destinations ),
 		);
+		if ( $expose ) {
+			$entry['expose'] = true;
+		}
 
 		self::$request_buffer[] = $entry;
 
@@ -64,8 +68,9 @@ final class ClientQueue {
 	 * @return array<int,array<string,mixed>>
 	 */
 	public static function flush(): array {
-		$events = self::$request_buffer;
-		$key    = self::key();
+		$events               = self::$request_buffer;
+		self::$request_buffer = array();
+		$key                  = self::key();
 		if ( '' !== $key ) {
 			$stored = get_transient( self::transient( $key ) );
 			if ( is_array( $stored ) ) {
@@ -75,6 +80,56 @@ final class ClientQueue {
 		}
 
 		return self::dedupe( $events );
+	}
+
+	/**
+	 * Remove and return one event's entries, for a response that hands them to the
+	 * browser directly (an AJAX form) instead of the next page view.
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function take( string $event_id ): array {
+		if ( '' === $event_id ) {
+			return array();
+		}
+
+		list( $taken, self::$request_buffer ) = self::split( self::$request_buffer, $event_id );
+
+		$key = self::key();
+		if ( '' !== $key ) {
+			$stored                      = get_transient( self::transient( $key ) );
+			list( $stored_taken, $rest ) = self::split( is_array( $stored ) ? $stored : array(), $event_id );
+			if ( ! empty( $stored_taken ) ) {
+				$taken = array_merge( $stored_taken, $taken );
+				if ( empty( $rest ) ) {
+					delete_transient( self::transient( $key ) );
+				} else {
+					set_transient( self::transient( $key ), $rest, self::TTL );
+				}
+			}
+		}
+
+		return self::dedupe( $taken );
+	}
+
+	/**
+	 * @param array<int,mixed> $entries
+	 * @return array{0:array<int,array<string,mixed>>,1:array<int,array<string,mixed>>} The event's entries, then the rest.
+	 */
+	private static function split( array $entries, string $event_id ): array {
+		$match = array();
+		$rest  = array();
+		foreach ( $entries as $entry ) {
+			if ( ! is_array( $entry ) ) {
+				continue;
+			}
+			if ( (string) ( $entry['event']['event_id'] ?? '' ) === $event_id ) {
+				$match[] = $entry;
+			} else {
+				$rest[] = $entry;
+			}
+		}
+		return array( $match, $rest );
 	}
 
 	public static function ensure_cookie(): void {
@@ -110,12 +165,31 @@ final class ClientQueue {
 		$out  = array();
 		foreach ( $events as $entry ) {
 			$event_id = (string) ( $entry['event']['event_id'] ?? '' );
+			$keep     = array();
+			$expose   = ! empty( $entry['expose'] );
+			if ( $expose ) {
+				$k = $event_id . '|__expose';
+				if ( '' !== $event_id && isset( $seen[ $k ] ) ) {
+					$expose = false;
+				}
+				$seen[ $k ] = true;
+			}
 			foreach ( (array) ( $entry['destinations'] ?? array() ) as $dest ) {
 				$k = $event_id . '|' . $dest;
-				if ( isset( $seen[ $k ] ) ) {
+				if ( '' !== $event_id && isset( $seen[ $k ] ) ) {
 					continue;
 				}
 				$seen[ $k ] = true;
+				$keep[]     = $dest;
+			}
+			if ( empty( $keep ) && ! $expose ) {
+				continue;
+			}
+			$entry['destinations'] = $keep;
+			if ( $expose ) {
+				$entry['expose'] = true;
+			} else {
+				unset( $entry['expose'] );
 			}
 			$out[] = $entry;
 		}

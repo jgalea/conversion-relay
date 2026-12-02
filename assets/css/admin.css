@@ -39,14 +39,21 @@
 
 .wpch-field {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0.25em;
 	margin-block: 0.75em;
 	max-inline-size: 32rem;
+	overflow-wrap: break-word;
 }
 
 .wpch-field input[type="text"],
 .wpch-field input[type="password"] {
 	inline-size: 100%;
+}
+
+.wpch-field select {
+	inline-size: 100%;
+	max-inline-size: 100%;
 }
 
 .wpch-field .description {
@@ -93,4 +100,57 @@
 
 .wpch-legend {
 	margin-block: 0.5em 1em;
+}
+
+.wpch-tags {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	margin-block: 1em;
+	padding: 0.25em 1em 1em;
+}
+
+.wpch-tag-list {
+	display: grid;
+	gap: 0.5em;
+	margin-block: 0.75em;
+}
+
+.wpch-tag-list > div {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25em 0.75em;
+}
+
+.wpch-tag-list dt {
+	font-weight: 600;
+}
+
+.wpch-tag-list dd {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25em;
+	margin: 0;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.wpch-scan {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 0.5em 1em;
+}
+
+.wpch-scan .wpch-field {
+	flex: 1 1 20rem;
+	margin-block-end: 0;
+}
+
+.wpch-scan input[type="url"] {
+	inline-size: 100%;
+}
+
+.wpch-field .notice.inline {
+	margin-block: 0.25em 0;
 }

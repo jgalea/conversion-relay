@@ -39,6 +39,12 @@ abstract class TestCase extends BaseTestCase {
 		}
 		$ref->setValue( null, array() );
 
+		$taken = new \ReflectionProperty( \WPConversionHub\Support\EventIdField::class, 'taken' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$taken->setAccessible( true );
+		}
+		$taken->setValue( null, null );
+
 		wpch_test_filter(
 			'wpch_event',
 			function ( $event ) {
@@ -66,6 +72,15 @@ abstract class TestCase extends BaseTestCase {
 				'access_token' => 'tok',
 			),
 		);
+	}
+
+	protected function logStatus( string $event_id, string $destination ): string {
+		foreach ( \WPConversionHub\Storage\EventLog::recent( 500 ) as $row ) {
+			if ( $row['event_id'] === $event_id && $row['destination'] === $destination ) {
+				return (string) $row['status'];
+			}
+		}
+		return '';
 	}
 
 	/**

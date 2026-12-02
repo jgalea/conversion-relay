@@ -8,11 +8,14 @@ use WPConversionHub\Event\NormalizedEvent;
 use WPConversionHub\Hub\Consent;
 use WPConversionHub\Hub\Dispatcher;
 use WPConversionHub\Hub\RateLimit;
+use WPConversionHub\Support\EventIdField;
 use WPConversionHub\Support\Identity;
 
 abstract class AbstractSource implements SourceInterface {
 
 	protected ?Dispatcher $hub = null;
+
+	protected string $last_event_id = '';
 
 	public function register( Dispatcher $hub ): void {
 		$this->hub = $hub;
@@ -25,6 +28,16 @@ abstract class AbstractSource implements SourceInterface {
 	abstract protected function hooks(): void;
 
 	public function client_selectors(): array {
+		return array();
+	}
+
+	/**
+	 * Forms the bridge gives a hidden event id field, so this source's server
+	 * event and the browser's copy share one id.
+	 *
+	 * @return string[]
+	 */
+	public function eid_selectors(): array {
 		return array();
 	}
 
@@ -87,6 +100,14 @@ abstract class AbstractSource implements SourceInterface {
 		if ( ! isset( $args['url'] ) ) {
 			$args['url'] = home_url( add_query_arg( array() ) );
 		}
-		$this->hub->dispatch( NormalizedEvent::create( $args ) );
+		if ( empty( $args['event_id'] ) && ! empty( $this->eid_selectors() ) ) {
+			$posted = EventIdField::take();
+			if ( null !== $posted ) {
+				$args['event_id'] = $posted;
+			}
+		}
+		$event               = NormalizedEvent::create( $args );
+		$this->last_event_id = $event->event_id;
+		$this->hub->dispatch( $event );
 	}
 }
