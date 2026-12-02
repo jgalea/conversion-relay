@@ -13,6 +13,8 @@ final class TagScan {
 	public const OPTION     = 'wpch_detected_tags';
 	public const URL_OPTION = 'wpch_scan_url';
 
+	private const MAX_REDIRECTS = 3;
+
 	public const PLUGINS = array(
 		'pixelyoursite'                   => 'PixelYourSite',
 		'duracelltomi-google-tag-manager' => 'GTM4WP',
@@ -69,23 +71,48 @@ final class TagScan {
 
 		$html = '';
 		foreach ( $urls as $url ) {
-			$response = wp_remote_get(
-				$url,
-				array(
-					'timeout'             => 10,
-					'redirection'         => 3,
-					'limit_response_size' => 2 * 1024 * 1024,
-				)
-			);
-			if ( is_wp_error( $response ) ) {
-				continue;
-			}
-			$html .= (string) wp_remote_retrieve_body( $response );
+			$html .= self::fetch( $url );
 		}
 
 		$result = array( 'scanned_at' => time() ) + self::parse( $html ) + array( 'plugins' => self::active_plugins() );
 		update_option( self::OPTION, $result, false );
 		return $result;
+	}
+
+	/**
+	 * Redirects are followed here rather than by the HTTP API, so every hop has
+	 * to pass the same-site check.
+	 */
+	private static function fetch( string $url ): string {
+		for ( $hop = 0; $hop <= self::MAX_REDIRECTS; $hop++ ) {
+			$response = wp_safe_remote_get(
+				$url,
+				array(
+					'timeout'             => 10,
+					'redirection'         => 0,
+					'limit_response_size' => 2 * 1024 * 1024,
+				)
+			);
+			if ( is_wp_error( $response ) ) {
+				return '';
+			}
+
+			$code = (int) wp_remote_retrieve_response_code( $response );
+			if ( $code < 300 || $code >= 400 ) {
+				return (string) wp_remote_retrieve_body( $response );
+			}
+
+			$location = wp_remote_retrieve_header( $response, 'location' );
+			$location = is_array( $location ) ? (string) reset( $location ) : $location;
+			if ( '' === $location ) {
+				return '';
+			}
+			$url = \WP_Http::make_absolute_url( $location, $url );
+			if ( ! self::same_site( $url ) ) {
+				return '';
+			}
+		}
+		return '';
 	}
 
 	public static function same_site( string $url ): bool {
@@ -97,7 +124,23 @@ final class TagScan {
 		if ( ! in_array( strtolower( (string) ( $parts['scheme'] ?? '' ) ), array( 'http', 'https' ), true ) ) {
 			return false;
 		}
-		return strtolower( (string) $parts['host'] ) === strtolower( (string) $home['host'] );
+		return strtolower( (string) $parts['host'] ) === strtolower( (string) $home['host'] )
+			&& self::port( $parts ) === self::port( $home );
+	}
+
+	/**
+	 * The port a URL names, or 0 for its scheme's default, so http and https on
+	 * their standard ports count as the same site.
+	 *
+	 * @param array<string,mixed> $parts
+	 */
+	private static function port( array $parts ): int {
+		$port     = isset( $parts['port'] ) ? (int) $parts['port'] : 0;
+		$defaults = array(
+			'http'  => 80,
+			'https' => 443,
+		);
+		return ( $defaults[ strtolower( (string) ( $parts['scheme'] ?? '' ) ) ] ?? 0 ) === $port ? 0 : $port;
 	}
 
 	/**

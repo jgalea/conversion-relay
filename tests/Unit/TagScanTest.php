@@ -13,8 +13,10 @@ final class TagScanTest extends TestCase {
 
 	protected function setUp(): void {
 		wpch_test_reset();
-		$GLOBALS['wpch_test_http_get'] = array();
-		$GLOBALS['wpch_test_pages']    = array();
+		$GLOBALS['wpch_test_http_get']      = array();
+		$GLOBALS['wpch_test_pages']         = array();
+		$GLOBALS['wpch_test_redirects']     = array();
+		$GLOBALS['wpch_test_http_get_args'] = array();
 	}
 
 	public function test_finds_tags_in_the_home_page(): void {
@@ -70,6 +72,41 @@ final class TagScanTest extends TestCase {
 		$this->assertFalse( TagScan::same_site( 'https://other.test/?u=example.test' ) );
 		$this->assertFalse( TagScan::same_site( 'ftp://example.test/' ) );
 		$this->assertFalse( TagScan::same_site( '/relative/path' ) );
+	}
+
+	public function test_same_site_check_compares_the_port(): void {
+		$this->assertTrue( TagScan::same_site( 'https://example.test:443/' ) );
+		$this->assertFalse( TagScan::same_site( 'https://example.test:8443/' ) );
+		$this->assertFalse( TagScan::same_site( 'http://example.test:6379/' ) );
+		$this->assertFalse( TagScan::same_site( 'http://example.test:443/' ) );
+	}
+
+	public function test_follows_redirects_itself_and_only_on_the_same_site(): void {
+		$GLOBALS['wpch_test_redirects'][ self::HOME ]                  = '/en/';
+		$GLOBALS['wpch_test_pages']['https://example.test/en/']        = "<script>fbq('init','1112223');</script>";
+		$GLOBALS['wpch_test_redirects']['https://example.test/promo/'] = 'https://elsewhere.test/landing/';
+		$GLOBALS['wpch_test_pages']['https://elsewhere.test/landing/'] = "<script>fbq('init','9998887');</script>";
+
+		$result = TagScan::run( 'https://example.test/promo/' );
+
+		$this->assertSame( array( '1112223' ), $result['meta'] );
+		$this->assertSame( array( self::HOME, 'https://example.test/en/', 'https://example.test/promo/' ), $GLOBALS['wpch_test_http_get'] );
+		foreach ( $GLOBALS['wpch_test_http_get_args'] as $args ) {
+			$this->assertSame( 0, $args['redirection'] );
+		}
+	}
+
+	public function test_stops_after_three_redirects(): void {
+		$GLOBALS['wpch_test_redirects']                        = array(
+			self::HOME                => '/a/',
+			'https://example.test/a/' => '/b/',
+			'https://example.test/b/' => '/c/',
+			'https://example.test/c/' => '/d/',
+		);
+		$GLOBALS['wpch_test_pages']['https://example.test/d/'] = "<script>fbq('init','4445556');</script>";
+
+		$this->assertSame( array(), TagScan::run()['meta'] );
+		$this->assertCount( 4, $GLOBALS['wpch_test_http_get'] );
 	}
 
 	public function test_lists_known_tracking_plugins(): void {
