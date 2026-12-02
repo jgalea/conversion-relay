@@ -64,8 +64,9 @@ final class ClientQueue {
 	 * @return array<int,array<string,mixed>>
 	 */
 	public static function flush(): array {
-		$events = self::$request_buffer;
-		$key    = self::key();
+		$events               = self::$request_buffer;
+		self::$request_buffer = array();
+		$key                  = self::key();
 		if ( '' !== $key ) {
 			$stored = get_transient( self::transient( $key ) );
 			if ( is_array( $stored ) ) {
@@ -110,14 +111,20 @@ final class ClientQueue {
 		$out  = array();
 		foreach ( $events as $entry ) {
 			$event_id = (string) ( $entry['event']['event_id'] ?? '' );
+			$keep     = array();
 			foreach ( (array) ( $entry['destinations'] ?? array() ) as $dest ) {
 				$k = $event_id . '|' . $dest;
-				if ( isset( $seen[ $k ] ) ) {
+				if ( '' !== $event_id && isset( $seen[ $k ] ) ) {
 					continue;
 				}
 				$seen[ $k ] = true;
+				$keep[]     = $dest;
 			}
-			$out[] = $entry;
+			if ( empty( $keep ) ) {
+				continue;
+			}
+			$entry['destinations'] = $keep;
+			$out[]                 = $entry;
 		}
 		return $out;
 	}
