@@ -215,7 +215,7 @@ final class Dispatcher {
 		$event           = NormalizedEvent::from_array( $event_data );
 		$event->identity = IdentityStore::get( $event->event_id );
 
-		if ( EventLog::already_sent( $event->event_id, $destination ) || EventLog::taken_by_other( $event->event_id, $destination, $event->type ) ) {
+		if ( EventLog::already_sent( $event->event_id, $destination ) || EventLog::taken_by_other( $event->event_id, $destination, $event->type, $event->source, $event->entity_id ) ) {
 			return;
 		}
 
@@ -224,7 +224,9 @@ final class Dispatcher {
 		// capture, and the worker runs without one.
 		$skip = self::skip_reason( $dest, $event->type );
 		if ( '' !== $skip ) {
-			EventLog::mark_skipped( $event->event_id, $destination, $skip );
+			if ( ! EventLog::mark_skipped( $event->event_id, $destination, $skip, $event ) ) {
+				return;
+			}
 			if ( 0 === EventLog::unsent_count( $event->event_id ) ) {
 				IdentityStore::forget( $event->event_id );
 			}
@@ -238,7 +240,9 @@ final class Dispatcher {
 		}
 
 		if ( $result->ok() ) {
-			EventLog::mark_sent( $event->event_id, $destination, $result->message() );
+			if ( ! EventLog::mark_sent( $event->event_id, $destination, $result->message(), $event ) ) {
+				return;
+			}
 			if ( 0 === EventLog::unsent_count( $event->event_id ) ) {
 				IdentityStore::forget( $event->event_id );
 			}
@@ -246,7 +250,9 @@ final class Dispatcher {
 		}
 
 		if ( ! $result->retryable() ) {
-			EventLog::mark_rejected( $event->event_id, $destination, $result->message() );
+			if ( ! EventLog::mark_rejected( $event->event_id, $destination, $result->message(), $event ) ) {
+				return;
+			}
 			if ( 0 === EventLog::unsent_count( $event->event_id ) ) {
 				IdentityStore::forget( $event->event_id );
 			}
@@ -254,7 +260,9 @@ final class Dispatcher {
 		}
 
 		$attempts = EventLog::attempts( $event->event_id, $destination ) + 1;
-		EventLog::mark_failed( $event->event_id, $destination, $result->message(), $attempts );
+		if ( ! EventLog::mark_failed( $event->event_id, $destination, $result->message(), $attempts, $event ) ) {
+			return;
+		}
 
 		if ( $attempts < EventLog::MAX_ATTEMPTS ) {
 			Queue::enqueue( self::queue_payload( $event ), $destination, Queue::backoff_delay( $attempts ) );

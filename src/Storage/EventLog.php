@@ -162,46 +162,53 @@ final class EventLog {
 	}
 
 	/**
-	 * Whether the event's log row now belongs to a different event type, after a
+	 * Whether the event's log row now belongs to a different event, after a
 	 * server-minted event took an id a form had posted.
 	 */
-	public static function taken_by_other( string $event_id, string $destination, string $type ): bool {
+	public static function taken_by_other( string $event_id, string $destination, string $type, string $source, string $entity_id ): bool {
 		global $wpdb;
 		$table = Schema::table();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$row_type = $wpdb->get_var(
+		$other = $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT type FROM %i WHERE event_id = %s AND destination = %s',
+				'SELECT id FROM %i WHERE event_id = %s AND destination = %s AND NOT (type = %s AND source = %s AND entity_id = %s)',
 				$table,
 				$event_id,
-				$destination
+				$destination,
+				$type,
+				$source,
+				$entity_id
 			)
 		);
-		return null !== $row_type && $row_type !== $type;
+		return null !== $other;
 	}
 
-	public static function mark_sent( string $event_id, string $destination, string $response = '' ): void {
-		self::update_status( $event_id, $destination, self::STATUS_SENT, $response );
+	/**
+	 * When $owner is given, the row is only updated while it still belongs to that
+	 * event, and false means it no longer does.
+	 */
+	public static function mark_sent( string $event_id, string $destination, string $response = '', ?NormalizedEvent $owner = null ): bool {
+		return self::update_status( $event_id, $destination, self::STATUS_SENT, $response, true, $owner );
 	}
 
-	public static function mark_failed( string $event_id, string $destination, string $response, int $attempts ): void {
+	public static function mark_failed( string $event_id, string $destination, string $response, int $attempts, ?NormalizedEvent $owner = null ): bool {
 		$status = $attempts >= self::MAX_ATTEMPTS ? self::STATUS_DEAD : self::STATUS_FAILED;
-		self::update_status( $event_id, $destination, $status, $response );
+		return self::update_status( $event_id, $destination, $status, $response, true, $owner );
 	}
 
 	/**
 	 * The platform refused the event outright, so it goes straight to the
 	 * dead-letter state instead of using up the remaining retries.
 	 */
-	public static function mark_rejected( string $event_id, string $destination, string $response ): void {
-		self::update_status( $event_id, $destination, self::STATUS_DEAD, $response );
+	public static function mark_rejected( string $event_id, string $destination, string $response, ?NormalizedEvent $owner = null ): bool {
+		return self::update_status( $event_id, $destination, self::STATUS_DEAD, $response, true, $owner );
 	}
 
 	/**
 	 * Not sent because the destination changed after capture. Nothing retries it.
 	 */
-	public static function mark_skipped( string $event_id, string $destination, string $response ): void {
-		self::update_status( $event_id, $destination, self::STATUS_SKIPPED, $response, false );
+	public static function mark_skipped( string $event_id, string $destination, string $response, ?NormalizedEvent $owner = null ): bool {
+		return self::update_status( $event_id, $destination, self::STATUS_SKIPPED, $response, false, $owner );
 	}
 
 	/**
@@ -212,23 +219,21 @@ final class EventLog {
 		self::update_status( $event_id, $destination, self::STATUS_FAILED, $response, false );
 	}
 
-	private static function update_status( string $event_id, string $destination, string $status, string $response, bool $count_attempt = true ): void {
+	private static function update_status( string $event_id, string $destination, string $status, string $response, bool $count_attempt = true, ?NormalizedEvent $owner = null ): bool {
 		global $wpdb;
 		$table = Schema::table();
 		$now   = current_time( 'mysql', true );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query(
-			$wpdb->prepare(
-				'UPDATE %i SET status = %s, response = %s, updated_at = %s, attempts = attempts + %d WHERE event_id = %s AND destination = %s',
-				$table,
-				$status,
-				mb_substr( $response, 0, 500 ),
-				$now,
-				$count_attempt ? 1 : 0,
-				$event_id,
-				$destination
-			)
-		);
+		$args  = array( $table, $status, mb_substr( $response, 0, 500 ), $now, $count_attempt ? 1 : 0, $event_id, $destination );
+		$sql   = 'UPDATE %i SET status = %s, response = %s, updated_at = %s, attempts = attempts + %d WHERE event_id = %s AND destination = %s';
+		if ( null !== $owner ) {
+			$sql   .= ' AND type = %s AND source = %s AND entity_id = %s';
+			$args[] = $owner->type;
+			$args[] = $owner->source;
+			$args[] = $owner->entity_id;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+		$affected = $wpdb->query( $wpdb->prepare( $sql, $args ) );
+		return null === $owner || (int) $affected > 0;
 	}
 
 	/**
