@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace WPConversionHub\Sources;
 
 use WPConversionHub\Event\EventType;
+use WPConversionHub\Support\CheckoutSession;
 
 // Emits WooCommerce conversion events from CRUD-safe order and cart hooks.
 final class WooCommerce extends AbstractSource {
@@ -126,7 +127,11 @@ final class WooCommerce extends AbstractSource {
 			return;
 		}
 
-		$cart  = function_exists( 'WC' ) && WC() ? WC()->cart : null;
+		$cart = function_exists( 'WC' ) && WC() ? WC()->cart : null;
+		if ( ! CheckoutSession::should_fire( $this->id(), $cart ? $cart->is_empty() : true ) ) {
+			return;
+		}
+
 		$value = $cart ? (float) $cart->get_total( 'edit' ) : null;
 
 		$ip  = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
