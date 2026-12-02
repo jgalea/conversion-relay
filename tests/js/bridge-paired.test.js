@@ -1,0 +1,349 @@
+'use strict';
+
+const fs = require( 'fs' );
+const path = require( 'path' );
+const vm = require( 'vm' );
+const assert = require( 'assert' );
+
+const src = fs.readFileSync( process.env.WPCH_BRIDGE || path.join( __dirname, '../../assets/js/bridge.js' ), 'utf8' );
+
+const HEX24 = /^[0-9a-f]{24}$/;
+
+function makeInput() {
+	return {
+		tagName: 'INPUT',
+		value: '',
+		setAttribute( k, v ) {
+			this[ 'attr_' + k ] = v;
+		}
+	};
+}
+
+function makeForm( cls ) {
+	const children = [];
+	const form = {
+		tagName: 'FORM',
+		children,
+		appendChild( c ) {
+			children.push( c );
+		},
+		querySelector( sel ) {
+			const m = sel.match( /name="([^"]+)"/ );
+			return m ? children.find( ( c ) => c.name === m[ 1 ] ) || null : null;
+		},
+		closest( sel ) {
+			return sel === '.' + cls ? form : null;
+		}
+	};
+	return form;
+}
+
+class FakeCustomEvent {
+	constructor( type, init ) {
+		this.type = type;
+		this.detail = init && init.detail;
+	}
+}
+
+function run( data, opts = {} ) {
+	const listeners = {};
+	const cookies = Object.assign( {}, opts.cookies || {} );
+	const cookieWrites = [];
+	const scripts = [];
+	const warnings = [];
+	const document = {
+		head: {
+			appendChild( s ) {
+				scripts.push( s.src );
+			}
+		},
+		createElement( tag ) {
+			return tag === 'input' ? makeInput() : { tagName: tag.toUpperCase() };
+		},
+		querySelectorAll( sel ) {
+			return ( opts.nodes && opts.nodes[ sel ] ) || [];
+		},
+		addEventListener( type, fn ) {
+			( listeners[ type ] = listeners[ type ] || [] ).push( fn );
+		},
+		dispatchEvent( ev ) {
+			( listeners[ ev.type ] || [] ).forEach( ( fn ) => fn( ev ) );
+			return true;
+		},
+		get cookie() {
+			return Object.keys( cookies ).map( ( k ) => k + '=' + cookies[ k ] ).join( '; ' );
+		},
+		set cookie( str ) {
+			cookieWrites.push( str );
+			const pair = str.split( '; ' )[ 0 ];
+			const i = pair.indexOf( '=' );
+			cookies[ pair.slice( 0, i ) ] = pair.slice( i + 1 );
+		}
+	};
+	const window = Object.assign(
+		{
+			wpchData: data,
+			CustomEvent: FakeCustomEvent,
+			console: { warn: ( m ) => warnings.push( m ) }
+		},
+		opts.window || {}
+	);
+	window.window = window;
+	const sandbox = {
+		window,
+		document,
+		navigator: {},
+		location: { href: 'https://example.com/', search: opts.search || '', protocol: 'https:' },
+		fetch: () => ( { then: () => ( { catch() {} } ) } ),
+		URLSearchParams,
+		Uint8Array,
+		Date,
+		setTimeout,
+		console
+	};
+	vm.runInNewContext( src, sandbox );
+	const conversions = [];
+	document.addEventListener( 'wpch:conversion', ( e ) => conversions.push( e.detail ) );
+	return { window, document, cookies, cookieWrites, scripts, warnings, conversions, listeners };
+}
+
+function fbqRecorder( preset ) {
+	const calls = [];
+	const fbq = function () {
+		calls.push( Array.prototype.slice.call( arguments ) );
+	};
+	fbq.queue = preset || [];
+	fbq.calls = calls;
+	return fbq;
+}
+
+const tests = [];
+function test( name, fn ) {
+	tests.push( [ name, fn ] );
+}
+
+test( 'adds an event id field to matching forms and keeps it stable', () => {
+	const form = makeForm( 'wpcf7-form' );
+	const env = run( { destinations: {}, events: [], eidSelectors: [ '.wpcf7-form' ] }, { nodes: { '.wpcf7-form': [ form ] } } );
+	const field = form.children.find( ( c ) => c.name === '_wpch_eid' );
+	assert.ok( field, 'hidden field injected on load' );
+	assert.strictEqual( field.type, 'hidden' );
+	assert.match( field.value, HEX24 );
+	assert.strictEqual( env.window.wpch.eventId( form ), field.value, 'eventId returns the existing id' );
+
+	const late = makeForm( 'wpcf7-form' );
+	const id = env.window.wpch.eventId( late );
+	assert.match( id, HEX24, 'eventId adds the field when absent' );
+	assert.notStrictEqual( id, field.value );
+} );
+
+test( 'adds the field on submit for forms that appear later', () => {
+	const env = run( { destinations: {}, events: [], eidSelectors: [ '.wpcf7-form' ] } );
+	const form = makeForm( 'wpcf7-form' );
+	env.listeners.submit.forEach( ( fn ) => fn( { target: form } ) );
+	assert.match( form.children[ 0 ].value, HEX24 );
+} );
+
+test( 'rotates the form id after wpcf7mailsent and fires the response events', () => {
+	const form = makeForm( 'wpcf7-form' );
+	const fbq = fbqRecorder();
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null } },
+			events: [],
+			eidSelectors: [ '.wpcf7-form' ]
+		},
+		{ nodes: { '.wpcf7-form': [ form ] }, window: { fbq } }
+	);
+	const before = env.window.wpch.eventId( form );
+	env.document.dispatchEvent( {
+		type: 'wpcf7mailsent',
+		target: form,
+		detail: {
+			apiResponse: {
+				status: 'mail_sent',
+				wpch: { events: [ { event: { event_id: before, type: 'form_submission', entity_id: '' }, destinations: [ 'meta' ] } ] }
+			}
+		}
+	} );
+	const after = env.window.wpch.eventId( form );
+	assert.match( after, HEX24 );
+	assert.notStrictEqual( after, before, 'id rotated after mail sent' );
+
+	const track = fbq.calls.find( ( c ) => c[ 0 ] === 'track' );
+	assert.ok( track, 'Meta pixel fired for the CF7 entry' );
+	assert.strictEqual( track[ 1 ], 'Lead' );
+	assert.deepStrictEqual( JSON.parse( JSON.stringify( track[ 3 ] ) ), { eventID: before } );
+
+	assert.strictEqual( env.conversions.length, 1 );
+	assert.strictEqual( env.conversions[ 0 ].event_id, before );
+	assert.strictEqual( env.window.wpch.events[ 0 ].event_id, before );
+} );
+
+test( 'exposes drained entries, including expose-only ones, once per event id', () => {
+	const seen = [];
+	const fbq = fbqRecorder();
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null } },
+			events: [
+				{ event: { event_id: 'e1', type: 'purchase', value: 10, currency: 'EUR', entity_id: '42' }, destinations: [ 'meta' ] },
+				{ event: { event_id: 'e1', type: 'purchase', value: 10, currency: 'EUR', entity_id: '42' }, destinations: [], expose: true },
+				{ event: { event_id: 'e2', type: 'form_submission', value: null }, destinations: [], expose: true }
+			]
+		},
+		{ window: { fbq, wpch: { events: seen } } }
+	);
+	assert.deepStrictEqual( JSON.parse( JSON.stringify( env.window.wpch.events ) ), [
+		{ event_id: 'e1', type: 'purchase', value: 10, currency: 'EUR', entity_id: '42' },
+		{ event_id: 'e2', type: 'form_submission', value: null, currency: null, entity_id: null }
+	] );
+	assert.strictEqual( env.window.wpch.events, seen, 'keeps an array the site created first' );
+	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'track' ).length, 1, 'expose-only entries fire no Relay pixel' );
+} );
+
+test( 'dispatches wpch:conversion to listeners registered before the bridge', () => {
+	const got = [];
+	const data = { destinations: {}, events: [ { event: { event_id: 'e9', type: 'purchase', entity_id: '7' }, destinations: [], expose: true } ] };
+	const listeners = {};
+	const document = {
+		head: { appendChild() {} },
+		createElement: () => ( {} ),
+		addEventListener( t, fn ) {
+			( listeners[ t ] = listeners[ t ] || [] ).push( fn );
+		},
+		dispatchEvent( ev ) {
+			( listeners[ ev.type ] || [] ).forEach( ( fn ) => fn( ev ) );
+		}
+	};
+	document.addEventListener( 'wpch:conversion', ( e ) => got.push( e.detail ) );
+	const window = { wpchData: data, CustomEvent: FakeCustomEvent };
+	window.window = window;
+	vm.runInNewContext( src, { window, document, navigator: {}, location: { href: '', search: '' }, fetch() {}, Uint8Array, console } );
+	assert.strictEqual( got.length, 1 );
+	assert.strictEqual( got[ 0 ].entity_id, '7' );
+	assert.strictEqual( window.wpch.events.length, 1 );
+} );
+
+test( 'GA4 purchases use the order id as transaction_id', () => {
+	const calls = [];
+	run(
+		{
+			destinations: { ga4: { measurement_id: 'G-TEST1' } },
+			rules: { ga4: { category: 'analytics', events: null } },
+			events: [ { event: { event_id: 'evt-1', type: 'purchase', value: 5, currency: 'EUR', entity_id: '1001' }, destinations: [ 'ga4' ] } ]
+		},
+		{ window: { gtag: function () { calls.push( Array.prototype.slice.call( arguments ) ); }, dataLayer: [] } }
+	);
+	const ev = calls.find( ( c ) => c[ 0 ] === 'event' );
+	assert.strictEqual( ev[ 2 ].transaction_id, '1001' );
+} );
+
+test( 'TikTok loads the pixel and passes event_id', () => {
+	const env = run( {
+		destinations: { tiktok: { pixel_code: 'CABC123' } },
+		rules: { tiktok: { category: 'advertising', events: null } },
+		events: [ { event: { event_id: 'tt-1', type: 'purchase', value: 3, currency: 'USD' }, destinations: [ 'tiktok' ] } ]
+	} );
+	assert.ok( env.scripts.some( ( s ) => s.startsWith( 'https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=CABC123' ) ), 'official pixel script loaded' );
+	const queued = env.window.ttq._i.CABC123;
+	const track = queued.find( ( c ) => c[ 0 ] === 'track' );
+	assert.deepStrictEqual( JSON.parse( JSON.stringify( track ) ), [ 'track', 'CompletePayment', { value: 3, currency: 'USD' }, { event_id: 'tt-1' } ] );
+} );
+
+const clickData = ( extra ) => Object.assign( { destinations: {}, events: [], clickIds: true, gate: { ads: false, analytics: true, dnt: false } }, extra || {} );
+const SEARCH = '?gclid=g-123&fbclid=fb_456&ttclid=tt789&wbraid=wb1';
+
+test( 'click ids wait for marketing consent', () => {
+	const env = run( clickData(), { search: SEARCH, window: { wp_has_consent: () => false } } );
+	assert.deepStrictEqual( env.cookieWrites, [], 'nothing written without consent' );
+
+	env.document.dispatchEvent( { type: 'wp_listen_for_consent_change', detail: { marketing: 'allow' } } );
+	assert.strictEqual( env.cookies.wpch_gclid, 'g-123' );
+	assert.strictEqual( env.cookies.wpch_wbraid, 'wb1' );
+	assert.strictEqual( env.cookies.wpch_ttclid, 'tt789' );
+	assert.match( env.cookies.wpch_fbc, /^fb\.1\.\d{13}\.fb_456$/ );
+	assert.ok( env.cookieWrites.find( ( c ) => c.indexOf( 'wpch_gclid=' ) === 0 ).indexOf( 'max-age=7776000' ) !== -1, 'gclid kept 90 days' );
+	assert.ok( env.cookieWrites.find( ( c ) => c.indexOf( 'wpch_ttclid=' ) === 0 ).indexOf( 'max-age=2592000' ) !== -1, 'ttclid kept 30 days' );
+} );
+
+test( 'click ids are written straight away once consent exists', () => {
+	const env = run( clickData(), { search: SEARCH, window: { wp_has_consent: ( c ) => c === 'marketing' } } );
+	assert.strictEqual( env.cookies.wpch_gclid, 'g-123' );
+} );
+
+test( 'click ids are not written when the setting is off', () => {
+	const env = run( clickData( { clickIds: false } ), { search: SEARCH, window: { wp_has_consent: () => true } } );
+	env.document.dispatchEvent( { type: 'wp_listen_for_consent_change', detail: { marketing: 'allow' } } );
+	assert.deepStrictEqual( env.cookieWrites, [] );
+} );
+
+test( 'wpch_fbc is skipped when Meta already set _fbc', () => {
+	const env = run( clickData(), { search: SEARCH, cookies: { _fbc: 'fb.1.1.x' }, window: { wp_has_consent: () => true } } );
+	assert.strictEqual( env.cookies.wpch_fbc, undefined );
+	assert.strictEqual( env.cookies.wpch_gclid, 'g-123' );
+} );
+
+test( 'does not init a Meta pixel the site already set up', () => {
+	const fbq = fbqRecorder( [ [ 'init', '555' ] ] );
+	const env = run(
+		{
+			debug: true,
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null } },
+			events: [ { event: { event_id: 'm1', type: 'purchase', value: 1, currency: 'EUR' }, destinations: [ 'meta' ] } ]
+		},
+		{ window: { fbq } }
+	);
+	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'init' ).length, 0, 'no second init' );
+	assert.strictEqual( fbq.calls.filter( ( c ) => c[ 0 ] === 'track' ).length, 1, 'still tracks the event' );
+	assert.strictEqual( env.warnings.length, 1, 'warns in debug mode' );
+} );
+
+test( 'inits a Meta pixel the site has not set up, and stays quiet without debug', () => {
+	const fbq = fbqRecorder( [ [ 'init', '999' ] ] );
+	const env = run(
+		{
+			destinations: { meta: { pixel_id: '555' } },
+			rules: { meta: { category: 'advertising', events: null } },
+			events: [ { event: { event_id: 'm1', type: 'purchase' }, destinations: [ 'meta' ] } ]
+		},
+		{ window: { fbq } }
+	);
+	assert.deepStrictEqual( fbq.calls.find( ( c ) => c[ 0 ] === 'init' ), [ 'init', '555' ] );
+	assert.strictEqual( env.warnings.length, 0 );
+} );
+
+test( 'does not load a gtag or GTM container the site already set up', () => {
+	const dataLayer = [ [ 'js', new Date() ], [ 'config', 'G-SITE1' ] ];
+	const env = run(
+		{
+			destinations: { ga4: { measurement_id: 'G-SITE1' }, gtm: { container_id: 'GTM-SITE' } },
+			rules: { ga4: { category: 'analytics', events: null }, gtm: { category: 'analytics', events: null } },
+			events: [ { event: { event_id: 'g1', type: 'purchase' }, destinations: [ 'ga4', 'gtm' ] } ]
+		},
+		{ window: { dataLayer, gtag: function () { dataLayer.push( Array.prototype.slice.call( arguments ) ); }, google_tag_manager: { 'GTM-SITE': {} } } }
+	);
+	assert.deepStrictEqual( env.scripts, [], 'no tag script loaded again' );
+	assert.ok( dataLayer.some( ( e ) => e[ 0 ] === 'event' ), 'the conversion still reaches gtag' );
+	assert.ok( dataLayer.some( ( e ) => e.event === 'wpch_purchase' ), 'the conversion still reaches the dataLayer' );
+} );
+
+let failed = 0;
+for ( const [ name, fn ] of tests ) {
+	try {
+		fn();
+	} catch ( e ) {
+		failed++;
+		console.log( 'not ok - ' + name + '\n  ' + e.message.split( '\n' )[ 0 ] );
+		continue;
+	}
+	console.log( 'ok - ' + name );
+}
+if ( failed ) {
+	console.log( failed + ' failed' );
+	process.exit( 1 );
+}
+console.log( 'bridge paired: ok' );
