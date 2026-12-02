@@ -11,12 +11,15 @@ final class ForgedEventIdTest extends TestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
+		$_GET               = array();
 		$_POST              = array();
-		$_COOKIE['wpch_cq'] = 'visitor1';
+		$_COOKIE            = array( 'wpch_cq' => 'visitor1' );
 	}
 
 	protected function tearDown(): void {
-		$_POST = array();
+		$_GET    = array();
+		$_POST   = array();
+		$_COOKIE = array();
 		parent::tearDown();
 	}
 
@@ -44,10 +47,23 @@ final class ForgedEventIdTest extends TestCase {
 		$this->assertNotSame( substr( md5( 'woocommerce|purchase|1001' ), 0, 24 ), $this->purchase()->event_id );
 	}
 
-	public function test_a_form_posting_a_guessed_order_id_does_not_block_the_purchase(): void {
+	/**
+	 * @return array<string,array{0:bool}>
+	 */
+	public function postedIds(): array {
+		return array(
+			'guessed legacy id' => array( false ),
+			'real server id'    => array( true ),
+		);
+	}
+
+	/**
+	 * @dataProvider postedIds
+	 */
+	public function test_a_form_posting_an_order_id_does_not_block_the_purchase( bool $real ): void {
 		$this->configure( $this->metaServer(), array( 'consent' => array( 'require_consent' => false ) ) );
 
-		$_POST['_wpch_eid'] = substr( md5( 'woocommerce|purchase|1001' ), 0, 24 );
+		$_POST['_wpch_eid'] = $real ? $this->purchase()->event_id : substr( md5( 'woocommerce|purchase|1001' ), 0, 24 );
 		$cf7                = new ContactForm7();
 		$cf7->register( $this->dispatcher );
 		$cf7->on_sent(
@@ -71,5 +87,15 @@ final class ForgedEventIdTest extends TestCase {
 		);
 		$this->assertCount( 1, $rows, 'the purchase has its own log row' );
 		$this->assertContains( 'purchase', array_column( array_column( $this->queued(), 'event' ), 'type' ) );
+
+		if ( $real ) {
+			$GLOBALS['wpch_test_http'] = array();
+			foreach ( $this->queued() as $args ) {
+				$this->dispatcher->deliver( $args );
+			}
+			$sent = array_map( static fn( array $call ): string => json_decode( $call['args']['body'], true )['data'][0]['event_name'], $GLOBALS['wpch_test_http'] );
+			$this->assertSame( array( 'Purchase' ), $sent, 'the form queued under that id no longer sends' );
+			$this->assertSame( \WPConversionHub\Storage\EventLog::STATUS_SENT, $this->logStatus( $purchase->event_id, 'meta' ) );
+		}
 	}
 }

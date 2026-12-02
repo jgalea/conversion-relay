@@ -215,7 +215,7 @@ final class Dispatcher {
 		$event           = NormalizedEvent::from_array( $event_data );
 		$event->identity = IdentityStore::get( $event->event_id );
 
-		if ( EventLog::already_sent( $event->event_id, $destination ) ) {
+		if ( EventLog::already_sent( $event->event_id, $destination ) || EventLog::taken_by_other( $event->event_id, $destination, $event->type ) ) {
 			return;
 		}
 

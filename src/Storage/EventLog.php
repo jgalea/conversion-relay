@@ -27,6 +27,8 @@ final class EventLog {
 		$table = Schema::table();
 		$now   = current_time( 'mysql', true );
 
+		self::evict_impostor( $event_id, $destination, $type, $source, $entity_id );
+
 		if ( self::already_sent( $event_id, $destination ) || self::recorded_under_legacy_id( $event_id, $destination, $type, $source, $entity_id ) ) {
 			return false;
 		}
@@ -54,6 +56,32 @@ final class EventLog {
 		// insert may queue a delivery, or a re-fired hook queues a second one while
 		// the first is still pending or backing off.
 		return 1 === (int) $inserted;
+	}
+
+	/**
+	 * A browser can post any well-formed id with a form. When that id is the one
+	 * this site mints for a different event, the form's row would hold the slot
+	 * and the real event could never be recorded, so the minted event takes it.
+	 */
+	private static function evict_impostor( string $event_id, string $destination, string $type, string $source, string $entity_id ): void {
+		if ( '' === $entity_id || NormalizedEvent::mint_id( $source, $type, $entity_id ) !== $event_id ) {
+			return;
+		}
+
+		global $wpdb;
+		$table = Schema::table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				'DELETE FROM %i WHERE event_id = %s AND destination = %s AND NOT (type = %s AND source = %s AND entity_id = %s)',
+				$table,
+				$event_id,
+				$destination,
+				$type,
+				$source,
+				$entity_id
+			)
+		);
 	}
 
 	/**
@@ -131,6 +159,25 @@ final class EventLog {
 			)
 		);
 		return self::STATUS_SENT === $status;
+	}
+
+	/**
+	 * Whether the event's log row now belongs to a different event type, after a
+	 * server-minted event took an id a form had posted.
+	 */
+	public static function taken_by_other( string $event_id, string $destination, string $type ): bool {
+		global $wpdb;
+		$table = Schema::table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$row_type = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT type FROM %i WHERE event_id = %s AND destination = %s',
+				$table,
+				$event_id,
+				$destination
+			)
+		);
+		return null !== $row_type && $row_type !== $type;
 	}
 
 	public static function mark_sent( string $event_id, string $destination, string $response = '' ): void {
