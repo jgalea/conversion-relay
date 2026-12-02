@@ -27,7 +27,9 @@ final class ScheduleFailureTest extends TestCase {
 		$this->assertSame( 0, EventLog::attempts( $event->event_id, 'meta' ), 'no delivery was attempted' );
 
 		$GLOBALS['wpch_test_schedule_fails'] = false;
-		$stuck                               = EventLog::stuck();
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( 'UPDATE %i SET updated_at = %s', 'wp_wpch_events', gmdate( 'Y-m-d H:i:s', time() - 6 * MINUTE_IN_SECONDS ) ) );
+		$stuck = EventLog::stuck();
 		$this->assertCount( 1, $stuck );
 		$this->assertSame( 1, Queue::retry_rows( $stuck ) );
 		$this->assertCount( 1, $GLOBALS['wpch_test_scheduled'] );

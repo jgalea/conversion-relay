@@ -259,8 +259,9 @@ final class EventLog {
 	 * Rows that are not coming back on their own: dead-lettered ones, failed
 	 * ones that have outlived the longest retry backoff without being re-queued,
 	 * and failed ones with no attempt, whose delivery could never be scheduled.
-	 * A skipped row is included only when asked for by id, once its destination
-	 * has been fixed.
+	 * Those last ones wait a few minutes before a bulk retry takes them, so a
+	 * burst of them can't crowd out older rows. A skipped row is included only
+	 * when asked for by id, once its destination has been fixed.
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */
@@ -268,16 +269,19 @@ final class EventLog {
 		global $wpdb;
 		$table  = Schema::table();
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS );
+		$settle = gmdate( 'Y-m-d H:i:s', time() - 5 * MINUTE_IN_SECONDS );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE (%d = 0 OR id = %d) AND (status = %s OR (status = %s AND (updated_at < %s OR attempts = 0)) OR (%d > 0 AND status = %s)) ORDER BY id ASC LIMIT 500',
+				'SELECT * FROM %i WHERE (%d = 0 OR id = %d) AND (status = %s OR (status = %s AND (updated_at < %s OR (attempts = 0 AND (%d > 0 OR updated_at < %s)))) OR (%d > 0 AND status = %s)) ORDER BY id ASC LIMIT 500',
 				$table,
 				$id,
 				$id,
 				self::STATUS_DEAD,
 				self::STATUS_FAILED,
 				$cutoff,
+				$id,
+				$settle,
 				$id,
 				self::STATUS_SKIPPED
 			),
