@@ -104,12 +104,13 @@ final class PairedRoutingTest extends TestCase {
 	}
 
 	public function test_browser_mode_defaults_to_auto_and_ignores_unknown_values(): void {
+		$meta = $this->fake( 'meta', self::BOTH, 'event_id' );
 		$this->configure( array( 'meta' => array( 'browser' => 'bogus' ) ) );
-		$this->assertSame( 'auto', Settings::dest_browser( 'meta' ) );
+		$this->assertSame( 'auto', Settings::dest_browser( 'meta', $meta ) );
 		$this->assertSame( 'auto', Settings::dest_browser( 'unset' ) );
 
 		$this->configure( array( 'meta' => array( 'browser' => 'site' ) ) );
-		$this->assertSame( 'site', Settings::dest_browser( 'meta' ) );
+		$this->assertSame( 'site', Settings::dest_browser( 'meta', $meta ) );
 	}
 
 	public function test_relay_is_offered_only_with_both_transports_and_event_id_dedup(): void {

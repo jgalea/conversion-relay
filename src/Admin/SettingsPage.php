@@ -327,8 +327,8 @@ final class SettingsPage {
 			'site'  => __( 'Your site\'s own tag, matched to the server copy', 'conversion-relay' ),
 			'off'   => __( 'Server copy only', 'conversion-relay' ),
 		);
-		$modes   = Settings::dest_browser_modes( $dest_id );
-		$mode    = Settings::dest_browser( $dest_id );
+		$modes   = Settings::dest_browser_modes( $dest_id, $dest );
+		$mode    = Settings::dest_browser( $dest_id, $dest );
 
 		echo '<div class="wpch-field">';
 		printf( '<label for="wpch-%s-browser">%s</label>', esc_attr( $dest_id ), esc_html__( 'Browser copy', 'conversion-relay' ) );
@@ -830,7 +830,7 @@ final class SettingsPage {
 					$existing[ $key ] = $val;
 				}
 				if ( isset( $in['browser'] ) ) {
-					$existing['browser'] = in_array( $in['browser'], Settings::dest_browser_modes( $id ), true ) ? (string) $in['browser'] : 'auto';
+					$existing['browser'] = in_array( $in['browser'], Settings::dest_browser_modes( $id, $dest ), true ) ? (string) $in['browser'] : Settings::dest_browser( $id, $dest );
 				}
 				if ( ! empty( $in['events_set'] ) ) {
 					$existing['events'] = array_values( array_intersect( EventType::all(), isset( $in['events'] ) && is_array( $in['events'] ) ? $in['events'] : array() ) );

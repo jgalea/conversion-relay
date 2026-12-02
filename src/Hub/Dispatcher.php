@@ -106,8 +106,7 @@ final class Dispatcher {
 	 * one it doesn't support (its transports or credentials changed since).
 	 */
 	public static function browser_mode( DestinationInterface $destination ): string {
-		$mode = Settings::dest_browser( $destination->id() );
-		return in_array( $mode, Settings::dest_browser_modes( $destination->id(), $destination ), true ) ? $mode : 'auto';
+		return Settings::dest_browser( $destination->id(), $destination );
 	}
 
 	/**

@@ -154,11 +154,13 @@ final class Settings {
 	/**
 	 * What a server-capable destination does in the browser: auto (the server copy
 	 * stands alone), relay (Relay's own pixel fires too, with the same event id),
-	 * site (the site's own tag code gets the event id) or off.
+	 * site (the site's own tag code gets the event id) or off. A stored mode
+	 * the destination doesn't offer, for example after its transports changed,
+	 * reads as auto.
 	 */
-	public static function dest_browser( string $id ): string {
+	public static function dest_browser( string $id, ?DestinationInterface $destination = null ): string {
 		$mode = self::dest_config( $id )['browser'] ?? 'auto';
-		return in_array( $mode, self::BROWSER_MODES, true ) ? (string) $mode : 'auto';
+		return in_array( $mode, self::BROWSER_MODES, true ) && in_array( $mode, self::dest_browser_modes( $id, $destination ), true ) ? (string) $mode : 'auto';
 	}
 
 	/**
