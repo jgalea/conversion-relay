@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace WPConversionHub\Sources;
 
 use WPConversionHub\Event\EventType;
+use WPConversionHub\Support\CheckoutSession;
 
 // Emits Easy Digital Downloads purchase and checkout events.
 final class Edd extends AbstractSource {
@@ -128,6 +129,11 @@ final class Edd extends AbstractSource {
 
 	public function maybe_begin_checkout(): void {
 		if ( ! function_exists( 'edd_is_checkout' ) || ! edd_is_checkout() ) {
+			return;
+		}
+
+		$cart_empty = function_exists( 'edd_get_cart_contents' ) ? empty( edd_get_cart_contents() ) : true;
+		if ( ! CheckoutSession::should_fire( $this->id(), $cart_empty ) ) {
 			return;
 		}
 

@@ -8,6 +8,12 @@ declare( strict_types=1 );
 function sanitize_text_field( $v ) {
 	return trim( strip_tags( (string) $v ) );
 }
+function wp_generate_password( $length = 12, $special = true ) {
+	return substr( md5( uniqid( '', true ) ), 0, (int) $length );
+}
+function is_ssl() {
+	return false;
+}
 function wp_unslash( $v ) {
 	return $v;
 }

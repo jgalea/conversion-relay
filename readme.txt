@@ -4,7 +4,7 @@ Tags: conversion tracking, analytics, google analytics, meta pixel, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.1
+Stable tag: 0.3.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -191,7 +191,8 @@ Yes. Register your own source or destination with `wpch_register_source` /
 
 == Changelog ==
 
-= Unreleased =
+= 0.3.2 =
+* Begin checkout is now reported once per real visitor checkout session instead of on every page load. Bots, crawlers, HEAD requests and empty carts are ignored, and the same visitor isn't counted again for 30 minutes. Applies to Easy Digital Downloads and WooCommerce.
 * Order tracking data (IP, user agent and click ids saved with WooCommerce and Easy Digital Downloads orders) is included in the personal data export and erasure tools and removed on uninstall. The per-event copy is deleted once every destination has it.
 * The browser bridge applies the same consent and event-list rules as the server, and Google Consent Mode starts denied in the page head.
 * Anonymous add-to-cart, download and public events are rate limited and deduplicated.
@@ -231,6 +232,9 @@ Yes. Register your own source or destination with `wpch_register_source` /
   destinations across analytics and advertising.
 
 == Upgrade Notice ==
+
+= 0.3.2 =
+Stops begin checkout events from being inflated by bots and repeat page loads.
 
 = 0.3.1 =
 Privacy and security fixes. Recommended for every site, particularly any using

@@ -197,14 +197,41 @@ final class PurchaseIdentityTest extends TestCase {
 				public function get_cart_hash(): string {
 					return 'abc';
 				}
+				public function is_empty(): bool {
+					return false;
+				}
 			},
 		);
+		$_SERVER['HTTP_USER_AGENT']    = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15';
 		$source                        = new WooCommerce();
 		$source->register( $this->dispatcher );
 		$source->maybe_begin_checkout();
 		$source->maybe_begin_checkout();
 
 		$this->assertCount( 1, $this->events );
+	}
+
+	public function testBeginCheckoutIgnoresCrawlers(): void {
+		$GLOBALS['wpch_test_checkout'] = true;
+		$GLOBALS['wpch_test_wc']       = (object) array(
+			'cart' => new class() {
+				public function get_total( string $ctx ): string {
+					return '20';
+				}
+				public function get_cart_hash(): string {
+					return 'abc';
+				}
+				public function is_empty(): bool {
+					return false;
+				}
+			},
+		);
+		$_SERVER['HTTP_USER_AGENT']    = 'Mozilla/5.0 (compatible; bingbot/2.0)';
+		$source                        = new WooCommerce();
+		$source->register( $this->dispatcher );
+		$source->maybe_begin_checkout();
+
+		$this->assertCount( 0, $this->events );
 	}
 
 	public function testOrderWithNoDecisionIsSentWithoutIdentityWhenConsentGatingIsOff(): void {
