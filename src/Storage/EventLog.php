@@ -4,6 +4,8 @@ declare( strict_types=1 );
 
 namespace WPConversionHub\Storage;
 
+use WPConversionHub\Event\NormalizedEvent;
+
 final class EventLog {
 
 	public const STATUS_PENDING = 'pending';
@@ -25,7 +27,7 @@ final class EventLog {
 		$table = Schema::table();
 		$now   = current_time( 'mysql', true );
 
-		if ( self::already_sent( $event_id, $destination ) ) {
+		if ( self::already_sent( $event_id, $destination ) || self::recorded_under_legacy_id( $event_id, $destination, $type, $source, $entity_id ) ) {
 			return false;
 		}
 
@@ -52,6 +54,34 @@ final class EventLog {
 		// insert may queue a delivery, or a re-fired hook queues a second one while
 		// the first is still pending or backing off.
 		return 1 === (int) $inserted;
+	}
+
+	/**
+	 * Before 0.3.3 a server-minted id was an unkeyed md5 of the same parts, so an
+	 * order logged before the upgrade and fired again after it (processing, then
+	 * completed) would get a new id and go out twice. Only ids this site minted
+	 * are checked, and the old row must be for the same source, type and entity,
+	 * so a browser-supplied id equal to an old one can't suppress a real event.
+	 */
+	private static function recorded_under_legacy_id( string $event_id, string $destination, string $type, string $source, string $entity_id ): bool {
+		if ( '' === $entity_id || NormalizedEvent::mint_id( $source, $type, $entity_id ) !== $event_id ) {
+			return false;
+		}
+
+		global $wpdb;
+		$table = Schema::table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return null !== $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT id FROM %i WHERE event_id = %s AND destination = %s AND source = %s AND type = %s AND entity_id = %s',
+				$table,
+				substr( md5( $source . '|' . $type . '|' . $entity_id ), 0, 24 ),
+				$destination,
+				$source,
+				$type,
+				$entity_id
+			)
+		);
 	}
 
 	public static function attempts( string $event_id, string $destination ): int {
