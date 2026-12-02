@@ -32,7 +32,7 @@ final class Pinterest extends AbstractDestination {
 			array(
 				'revenue'   => true,
 				'user_data' => true,
-				'dedup'     => true,
+				'dedup'     => 'event_id',
 			)
 		);
 	}

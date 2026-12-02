@@ -27,22 +27,7 @@ final class Identity {
 			$identity['session_number'] = $session['number'];
 		}
 
-		foreach ( array(
-			'_fbp' => 'fbp',
-			'_fbc' => 'fbc',
-		) as $cookie => $key ) {
-			$value = self::cookie( $cookie );
-			if ( '' !== $value ) {
-				$identity[ $key ] = $value;
-			}
-		}
-
-		foreach ( array( 'gclid', 'wbraid', 'gbraid' ) as $param ) {
-			$value = self::click_id( $param );
-			if ( '' !== $value ) {
-				$identity[ $param ] = $value;
-			}
-		}
+		$identity = array_merge( $identity, self::click_ids() );
 
 		$identity['ip']         = self::ip();
 		$identity['user_agent'] = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
@@ -86,13 +71,87 @@ final class Identity {
 		return array();
 	}
 
-	private static function click_id( string $param ): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- inbound ad click id on a plain landing URL, no nonce is possible.
-		if ( isset( $_GET[ $param ] ) ) {
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tracking parameter, sanitized below.
-			return sanitize_text_field( wp_unslash( $_GET[ $param ] ) );
+	/**
+	 * @return array<string,string>
+	 */
+	private static function click_ids(): array {
+		$remember = self::remember();
+		$ids      = array();
+
+		foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
+			$ids[ $key ] = self::first_valid(
+				self::query( $key ),
+				$remember ? self::cookie( 'wpch_' . $key ) : '',
+				'gclid' === $key ? self::gcl_aw() : '',
+				self::posted( $key )
+			);
 		}
-		return self::cookie( 'wpch_' . $param );
+
+		$ids['ttclid'] = self::first_valid(
+			self::query( 'ttclid' ),
+			$remember ? self::cookie( 'wpch_ttclid' ) : '',
+			self::posted( 'ttclid' )
+		);
+		$ids['ttp']    = self::first_valid( self::cookie( '_ttp' ) );
+		$ids['fbp']    = self::first_valid( self::cookie( '_fbp' ) );
+
+		$ids['fbc'] = self::first_valid( $remember ? self::cookie( 'wpch_fbc' ) : '', self::cookie( '_fbc' ) );
+		if ( '' === $ids['fbc'] ) {
+			$fbclid = self::first_valid( self::query( 'fbclid' ), self::posted( 'fbclid' ) );
+			if ( '' !== $fbclid ) {
+				$ids['fbc'] = 'fb.1.' . (int) round( microtime( true ) * 1000 ) . '.' . $fbclid;
+			}
+		}
+
+		$filtered = apply_filters( 'wpch_click_ids', array_filter( $ids, static fn( string $v ): bool => '' !== $v ) );
+		if ( ! is_array( $filtered ) ) {
+			return array_filter( $ids, static fn( string $v ): bool => '' !== $v );
+		}
+
+		$out = array();
+		foreach ( $filtered as $key => $value ) {
+			if ( is_string( $key ) && is_scalar( $value ) && '' !== self::first_valid( (string) $value ) ) {
+				$out[ $key ] = self::first_valid( (string) $value );
+			}
+		}
+		return $out;
+	}
+
+	private static function remember(): bool {
+		// @phpstan-ignore-next-line -- the setting arrives with the consent settings; reading it by method_exists keeps this file working without them.
+		return ! method_exists( Settings::class, 'remember_click_ids' ) || Settings::remember_click_ids();
+	}
+
+	private static function first_valid( string ...$candidates ): string {
+		foreach ( $candidates as $candidate ) {
+			if ( 1 === preg_match( '/^[A-Za-z0-9._\-]{1,255}$/', $candidate ) ) {
+				return $candidate;
+			}
+		}
+		return '';
+	}
+
+	private static function gcl_aw(): string {
+		$parts = explode( '.', self::cookie( '_gcl_aw' ), 3 );
+		return 3 === count( $parts ) && 'GCL' === $parts[0] ? $parts[2] : '';
+	}
+
+	private static function query( string $param ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- inbound ad click id on a plain landing URL, no nonce is possible.
+		if ( isset( $_GET[ $param ] ) && is_scalar( $_GET[ $param ] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tracking parameter, sanitized below.
+			return sanitize_text_field( wp_unslash( (string) $_GET[ $param ] ) );
+		}
+		return '';
+	}
+
+	private static function posted( string $field ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- read-only tracking field posted by a third-party form, sanitized below.
+		if ( isset( $_POST[ $field ] ) && is_scalar( $_POST[ $field ] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- read-only tracking field, sanitized below.
+			return sanitize_text_field( wp_unslash( (string) $_POST[ $field ] ) );
+		}
+		return '';
 	}
 
 	private static function cookie( string $name ): string {

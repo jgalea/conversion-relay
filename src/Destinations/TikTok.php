@@ -32,7 +32,7 @@ final class TikTok extends AbstractDestination {
 			array(
 				'revenue'   => true,
 				'user_data' => true,
-				'dedup'     => true,
+				'dedup'     => 'event_id',
 			)
 		);
 	}
@@ -85,6 +85,8 @@ final class TikTok extends AbstractDestination {
 							array(
 								'ip'         => $event->identity['ip'] ?? '',
 								'user_agent' => $event->identity['user_agent'] ?? '',
+								'ttclid'     => $event->identity['ttclid'] ?? '',
+								'ttp'        => $event->identity['ttp'] ?? '',
 							)
 						)
 					),
