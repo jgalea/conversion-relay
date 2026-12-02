@@ -42,7 +42,7 @@ final class Frontend {
 			return;
 		}
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
+			define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the page-cache constant caching plugins read, not ours to prefix.
 		}
 		nocache_headers();
 	}
